@@ -99,7 +99,7 @@
         if (okInvite === false) throw new Error('Ce code d’invitation n’est pas le bon. Utilise le lien qu’on t’a envoyé ♥');
         const { data, error } = await sb.auth.signUp({
           email: f.email.trim(), password: f.password,
-          options: { data: { first_name: f.first_name, last_name: f.last_name, nickname: f.nickname, color: f.color, invite: f.invite || '' },
+          options: { data: { first_name: f.first_name, last_name: f.last_name, nickname: f.nickname, color: f.color, invite: f.invite || '', birthdate: f.birthdate || '' },
             emailRedirectTo: location.origin + location.pathname },
         });
         if (error) {
@@ -126,7 +126,7 @@
       onSignedOut(cb) { sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_OUT') cb(); }); },
 
       async me() {
-        const users = check(await sb.from('profiles').select('id, display_name, nickname, first_name, color, approved').order('created_at'));
+        const users = check(await sb.from('profiles').select('id, display_name, nickname, first_name, color, approved, avatar, birthdate').order('created_at'));
         const me = users.find((u) => u.id === uid);
         if (!me || !me.approved) throw Object.assign(new Error("Ce compte n'a pas accès à ce site."), { code: 'not_member' });
         const settings = {};
@@ -164,6 +164,11 @@
         },
       },
 
+      async pinPreview(url) {
+        const { data, error } = await sb.functions.invoke('pin-preview', { body: { url } });
+        if (error || !data || data.error) throw new Error((data && data.error) || 'Impossible de lire cette épingle pour le moment');
+        return data;
+      },
       boards: {
         async list() {
           const boards = check(await sb.from('boards').select('*').order('id'));
@@ -248,20 +253,28 @@
   // Même interface, données gardées dans ce navigateur. Sert à essayer le site
   // avant d'avoir branché Supabase. Deux comptes : lui@demo / elle@demo (mot de passe : demo).
   function demoBackend() {
-    const KEY = 'mat-demo-v1';
+    const KEY = 'mat-demo-v2';
     const fresh = () => ({
       seq: 100,
       session: null,
       users: [
-        { id: 'u-lui', email: 'lui@demo', nickname: 'Lui', display_name: 'Lui', color: '#5b8def', approved: true },
-        { id: 'u-elle', email: 'elle@demo', nickname: 'Elle', display_name: 'Elle', color: '#e85d75', approved: true },
+        { id: 'u-lui', email: 'lui@demo', nickname: 'Lui', display_name: 'Lui', color: '#5b8def', approved: true, birthdate: '2001-06-15', avatar: null },
+        { id: 'u-elle', email: 'elle@demo', nickname: 'Elle', display_name: 'Elle', color: '#e85d75', approved: true, birthdate: '2002-01-01', avatar: null },
       ],
       settings: {
         start_date: '2023-11-10', birthday: '01-01', home_title: 'Joyeux anniversaire, mon amour',
         home_message: "Ce site, c'est notre petit coin à nous. Un endroit pour garder nos souvenirs, rêver à ce qui nous attend et se dire, tous les jours, à quel point on s'aime.",
         story: '', invite_code: 'DEMO2026',
       },
-      memories: [], notes: [], plans: [], letters: [], items: [],
+      memories: [], notes: [], plans: [], letters: [],
+      items: [
+        { id: 11, board_id: 1, kind: 'carnet', content: 'Un dîner fait maison par mois.\nPlus de photos de nous.\nZéro téléphone au lit.', data: { title: 'Nos promesses' }, x: 330, y: 40, w: 300, rot: 1.5, z: 2 },
+        { id: 12, board_id: 1, kind: 'goals', content: 'Nos objectifs', data: { items: [['Économiser pour un voyage', true], ['Apprendre une danse', false], ['Un pique-nique au printemps', false]] }, x: 900, y: 60, w: 260, rot: -1.5, z: 3 },
+        { id: 13, board_id: 1, kind: 'note', content: 'Réserver le resto pour notre anniversaire !', color: 'jaune', data: {}, x: 90, y: 420, w: 200, rot: -4, z: 4 },
+        { id: 14, board_id: 1, kind: 'sticker', content: 'heart', data: {}, x: 700, y: 480, w: 90, rot: -10, z: 5 },
+        { id: 15, board_id: 1, kind: 'pin', content: 'Idée déco', data: { grad: 5 }, x: 680, y: 50, w: 190, rot: 2, z: 6 },
+        { id: 16, board_id: 1, kind: 'polaroid', content: 'Nous, plus tard', data: { grad: 2 }, x: 60, y: 60, w: 210, rot: -3, z: 7 },
+      ],
       boards: [
         { id: 1, title: 'Notre vision board', owner_id: null, locked: false, background: 'rose' },
         { id: 2, title: 'Le vision board de Lui', owner_id: 'u-lui', locked: false, background: 'paper' },
@@ -302,7 +315,7 @@
       async signUp(f) {
         if (st.users.some((x) => (x.nickname || '').toLowerCase() === f.nickname.toLowerCase())) throw new Error('Ce surnom est déjà pris, choisis-en un autre ♥');
         const u = { id: 'u-' + nextId(), email: f.email.toLowerCase(), password: f.password, display_name: f.nickname, nickname: f.nickname,
-          first_name: f.first_name, last_name: f.last_name, color: f.color, approved: st.users.filter((x) => x.approved).length < 2 };
+          first_name: f.first_name, last_name: f.last_name, color: f.color, birthdate: f.birthdate || null, avatar: null, approved: st.users.filter((x) => x.approved).length < 2 };
         st.users.push(u);
         st.boards.push({ id: nextId(), title: 'Le vision board de ' + f.nickname, owner_id: u.id, locked: false, background: 'paper' });
         if (u.approved) st.letters.forEach((l) => { if (!l.to_id && l.from_id !== u.id) l.to_id = u.id; });
@@ -322,6 +335,7 @@
       },
       async saveSettings(obj) { Object.assign(st.settings, obj); save(); return wait(); },
       async saveProfile(fields) { Object.assign(st.users.find((u) => u.id === uid()), fields); save(); return wait(); },
+      async pinPreview() { return wait({ image: null, title: 'Épingle Pinterest (démo)' }); },
 
       memories: {
         async list() {
@@ -371,7 +385,7 @@
         },
         async addItem(boardId, data, file) {
           const z = Math.max(0, ...st.items.filter((i) => i.board_id === boardId).map((i) => i.z)) + 1;
-          const it = { id: nextId(), board_id: boardId, content: '', x: 100, y: 100, w: 240, rot: 0, color: 'rose', done: false,
+          const it = { id: nextId(), board_id: boardId, content: '', data: {}, x: 100, y: 100, w: 240, rot: 0, color: 'rose', done: false,
             ...data, image: file ? await store(file, 1400) : null, z, author_id: uid(), created_at: now() };
           st.items.push(it); save();
           return wait({ ...it, image_url: url(it.image) });

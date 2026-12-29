@@ -1,0 +1,736 @@
+/* Moi aimer Toi · v2
+   Tout le site tient ici : connexion, accueil 3D, studio avatar, vision boards,
+   lettres, souvenirs et la fête du 1er janvier. Les données passent par window.DB
+   (Supabase, ou la démo locale avec ?demo). Aucun texte personnel dans le code :
+   tout vient de la base. */
+const DB = window.DB;
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const RM = matchMedia('(prefers-reduced-motion: reduce)');
+const pad = (n) => String(n).padStart(2, '0');
+const rnd = (a, b) => a + Math.random() * (b - a);
+const MONTHS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+const parseDay = (s) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s || ''); return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null; };
+const fmtDay = (d) => d ? `${d.getDate() === 1 ? '1er' : d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}` : '';
+const localISO = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+
+const SHORT_LANGS = ["je t'aime", 'I love you', 'te quiero', 'ti amo', 'ich liebe dich', 'eu te amo', '愛してる', '사랑해', '我爱你', 'ik hou van jou', 'jag älskar dig', 'kocham cię', 'seni seviyorum', "σ' αγαπώ", 'я тебя люблю', 'mahal kita', 'nakupenda', 'szeretlek', "t'estimo", 'te iubesc', 'volim te', 'rakastan sinua', 'anh yêu em', 'mi amas vin'];
+
+const HEART = 'M12 21s-7.5-4.6-9.6-9.2C.9 8.4 3 4.5 6.6 4.5c2.1 0 3.6 1.2 4.4 2.6.8-1.4 2.3-2.6 4.4-2.6 3.6 0 5.7 3.9 4.2 7.3C19.5 16.4 12 21 12 21z';
+const I = {
+  home: '<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
+  user: '<circle cx="12" cy="8" r="4.5"/><path d="M4 21c1-4.5 4.4-6.5 8-6.5s7 2 8 6.5"/>',
+  board: '<rect x="3" y="3" width="8" height="10" rx="2"/><rect x="13" y="3" width="8" height="6" rx="2"/><rect x="13" y="11" width="8" height="10" rx="2"/><rect x="3" y="15" width="8" height="6" rx="2"/>',
+  mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>',
+  photo: '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-8 8"/>',
+  pin: '<path d="M12 22v-7M8 3h8l-1 6 3 3H6l3-3z"/>',
+  book: '<path d="M6 3h12a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H6zM6 3v18M9 8h7M9 12h7"/>',
+  note: '<path d="M4 4h16v11l-5 5H4zM15 20v-5h5"/>',
+  list: '<path d="M9 6h11M9 12h11M9 18h11M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2"/>',
+  polaroid: '<rect x="4" y="3" width="16" height="18" rx="1"/><rect x="7" y="6" width="10" height="9"/>',
+  star: '<path d="M12 3l2.5 6 6.5.5-5 4.2 1.6 6.3L12 16.6 6.4 20l1.6-6.3-5-4.2 6.5-.5z"/>',
+  lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+  unlock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.5-2"/>',
+  x: '<path d="M6 6l12 12M18 6L6 18"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/>',
+  trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
+  spark: '<path d="M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.8 2.8M15.6 15.6l2.8 2.8M5.6 18.4l2.8-2.8M15.6 8.4l2.8-2.8"/>',
+  tap: '<path d="M9 11V5a2 2 0 0 1 4 0v5m0-1a2 2 0 0 1 4 0v2m0-1a2 2 0 0 1 4 0v4a7 7 0 0 1-7 7h-1a7 7 0 0 1-6-3l-3-5a2 2 0 0 1 3.4-2L9 15"/>',
+  copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M4 16V5a1 1 0 0 1 1-1h11"/>',
+};
+const ic = (k, s = 20) => `<svg class="i" viewBox="0 0 24 24" style="width:${s}px;height:${s}px" aria-hidden="true">${I[k]}</svg>`;
+const STK = {
+  heart: `<svg viewBox="0 0 24 24"><path fill="#ff3d71" d="${HEART}"/><path fill="#fff" opacity=".55" d="M6.5 7.5c1-1 2.6-.8 3.2.2-1.4-.2-2.4.4-3 1.6-.5-.6-.6-1.2-.2-1.8z"/></svg>`,
+  star: '<svg viewBox="0 0 24 24"><path fill="#ffd23f" stroke="#e0a800" stroke-width=".8" d="M12 2.5l2.8 6.2 6.7.6-5.1 4.4 1.6 6.6L12 16.8l-6 3.5 1.6-6.6L2.5 9.3l6.7-.6z"/></svg>',
+  spark: '<svg viewBox="0 0 24 24"><path fill="#7b5cff" d="M12 2c.8 5.3 4.7 9.2 10 10-5.3.8-9.2 4.7-10 10-.8-5.3-4.7-9.2-10-10 5.3-.8 9.2-4.7 10-10z"/></svg>',
+  flower: '<svg viewBox="0 0 24 24"><g fill="#ff8fb7"><circle cx="12" cy="6" r="4"/><circle cx="18" cy="11" r="4"/><circle cx="15.5" cy="18" r="4"/><circle cx="8.5" cy="18" r="4"/><circle cx="6" cy="11" r="4"/></g><circle cx="12" cy="13" r="3.4" fill="#ffd23f"/></svg>',
+  sun: '<svg viewBox="0 0 24 24"><g stroke="#ff9f1c" stroke-width="2" stroke-linecap="round"><path d="M12 1.5v3M12 19.5v3M1.5 12h3M19.5 12h3M4.6 4.6l2.1 2.1M17.3 17.3l2.1 2.1M4.6 19.4l2.1-2.1M17.3 6.7l2.1-2.1"/></g><circle cx="12" cy="12" r="5.5" fill="#ffd23f"/></svg>',
+  smile: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#7cdcc0"/><circle cx="8.5" cy="10" r="1.4" fill="#0b3b2c"/><circle cx="15.5" cy="10" r="1.4" fill="#0b3b2c"/><path d="M7.5 14.5c2.5 3 6.5 3 9 0" stroke="#0b3b2c" stroke-width="1.6" fill="none" stroke-linecap="round"/></svg>',
+};
+const GRADS = ['linear-gradient(160deg,#ff9a8b,#ff6a88 45%,#ff99ac)', 'linear-gradient(170deg,#2b5876,#4e4376)', 'linear-gradient(180deg,#f6d365,#fda085)', 'linear-gradient(160deg,#84fab0,#8fd3f4)', 'linear-gradient(180deg,#0f2027,#2c5364)', 'linear-gradient(160deg,#a18cd1,#fbc2eb)', 'linear-gradient(180deg,#fccb90,#d57eeb)'];
+const NOTE_COLORS = ['jaune', 'rose', 'lilas', 'menthe'];
+
+/* ---------------------------------------------------------------- petits outils */
+function toast(t) {
+  const e = $('#toast'); e.textContent = t; e.classList.add('on');
+  clearTimeout(e._t); e._t = setTimeout(() => e.classList.remove('on'), 2200);
+}
+function busy(btn, on, label) {
+  if (!btn) return;
+  if (on) { btn._l = btn.innerHTML; btn.disabled = true; btn.textContent = label || '…'; } else { btn.disabled = false; if (btn._l) btn.innerHTML = btn._l; }
+}
+let modalBack = null;
+function modal(title, inner, onMount) {
+  const m = $('#modal');
+  $('#modalBody').innerHTML = (title ? `<h2 id="modalTitle">${esc(title)}</h2>` : '<span id="modalTitle" hidden>Fenêtre</span>') + inner;
+  m.hidden = false; modalBack = document.activeElement;
+  onMount && onMount($('#modalBody'));
+  setTimeout(() => ($('#modalBody input, #modalBody textarea, #modalBody button') || $('#modalX')).focus(), 30);
+}
+function closeModal() { $('#modal').hidden = true; $('#modalBody').innerHTML = ''; modalBack && modalBack.focus && modalBack.focus(); }
+$('#modalX').innerHTML = ''; $('#modalX').addEventListener('click', closeModal);
+$('#modal').addEventListener('click', (e) => { if (e.target.id === 'modal') closeModal(); });
+addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  if (!$('#party').hidden) closeParty(); else if (!$('#modal').hidden) closeModal();
+});
+const filePick = (accept = 'image/*') => new Promise((res) => {
+  const i = document.createElement('input'); i.type = 'file'; i.accept = accept;
+  i.onchange = () => res(i.files[0] || null); i.click();
+});
+
+/* ---------------------------------------------------------------- contexte */
+const ctx = { me: null, users: [], settings: {}, other: null };
+let S = null; // module 3D, chargé après la connexion
+const nick = (u) => (u && (u.nickname || u.display_name || u.first_name)) || 'toi';
+async function loadContext() {
+  const r = await DB.me();
+  ctx.me = r.user; ctx.users = r.users; ctx.settings = r.settings || {};
+  ctx.other = ctx.users.find((u) => u.id !== ctx.me.id) || null;
+}
+
+/* ---------------------------------------------------------------- dates */
+function together(now = new Date()) {
+  const start = parseDay(ctx.settings.start_date);
+  if (!start) return null;
+  const days = Math.floor((new Date(now.getFullYear(), now.getMonth(), now.getDate()) - start) / 864e5);
+  let y = now.getFullYear() - start.getFullYear(), m = now.getMonth() - start.getMonth(), d = now.getDate() - start.getDate();
+  if (d < 0) { m--; d += new Date(now.getFullYear(), now.getMonth(), 0).getDate(); }
+  if (m < 0) { y--; m += 12; }
+  return { start, days, y, m, d };
+}
+function nextOn(month, day, now = new Date()) {
+  let d = new Date(now.getFullYear(), month, day);
+  if (d < new Date(now.getFullYear(), now.getMonth(), now.getDate())) d = new Date(now.getFullYear() + 1, month, day);
+  return d;
+}
+function moments(now = new Date()) {
+  const list = [];
+  ctx.users.forEach((u) => { const b = parseDay(u.birthdate); if (b) list.push({ at: nextOn(b.getMonth(), b.getDate(), now), kind: 'bday', user: u }); });
+  list.push({ at: nextOn(0, 1, now), kind: 'ny' });
+  const s = parseDay(ctx.settings.start_date); if (s) list.push({ at: nextOn(s.getMonth(), s.getDate(), now), kind: 'us' });
+  list.sort((a, b) => a.at - b.at);
+  const first = list[0].at.getTime();
+  return list.filter((x) => x.at.getTime() === first);
+}
+function momentLabel(ms) {
+  const parts = ms.map((m) => m.kind === 'bday' ? (m.user.id === ctx.me.id ? 'Ton anniversaire' : `L'anniversaire de ${nick(m.user)}`) : m.kind === 'ny' ? 'La nouvelle année' : 'Notre anniversaire');
+  return parts.join(' et ').replace(' et La', ' et la').replace(' et Notre', ' et notre');
+}
+
+/* ---------------------------------------------------------------- connexion */
+let authTimer = 0;
+async function showAuth(msg) {
+  $('#app').hidden = true; $('#auth').hidden = false; hideBoot();
+  $('#demoNote').hidden = !DB.demo;
+  const hearts = $('.auth-hearts');
+  if (!hearts.childElementCount) {
+    hearts.innerHTML = Array.from({ length: 18 }, (_, i) => `<span style="left:${rnd(0, 96)}%;font-size:${rnd(16, 44)}px;animation-duration:${rnd(9, 18)}s;animation-delay:-${rnd(0, 18)}s">♥</span>`).join('');
+  }
+  let li = 0;
+  $('.auth-mq').innerHTML = `Un site rien que pour nous deux. <em>${esc(SHORT_LANGS[0])}</em>`;
+  clearInterval(authTimer);
+  if (!RM.matches) authTimer = setInterval(() => {
+    const em = $('.auth-mq em'); if (!em) return;
+    em.style.opacity = 0; setTimeout(() => { li = (li + 1) % SHORT_LANGS.length; em.textContent = SHORT_LANGS[li]; em.style.opacity = 1; }, 380);
+  }, 2000);
+  const lf = $('#loginForm'), sf = $('#signupForm');
+  $('.err', lf).textContent = msg || '';
+  const invite = new URLSearchParams(location.search).get('invite') || '';
+  const st = await DB.siteStatus().catch(() => ({ members: 0 }));
+  const full = st.members >= 2;
+  $('#authTabs').hidden = full; $('#signupFull').hidden = !full;
+  $('#inviteField').hidden = st.members < 1 || !!invite;
+  if (invite) sf.invite.value = invite;
+  const showUp = (up) => {
+    lf.hidden = up; sf.hidden = !up;
+    $('#tabIn').setAttribute('aria-selected', !up); $('#tabUp').setAttribute('aria-selected', up);
+  };
+  $('#tabIn').onclick = () => showUp(false); $('#tabUp').onclick = () => showUp(true);
+  if (invite && st.members === 1) { $('#inviteOk').hidden = false; showUp(true); } else showUp(false);
+}
+function wireAuth() {
+  const lf = $('#loginForm'), sf = $('#signupForm');
+  lf.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = $('button[type=submit]', lf), err = $('.err', lf);
+    err.textContent = '';
+    if (!lf.ident.value.trim() || !lf.password.value) { err.textContent = 'Il manque ton surnom ou ton mot de passe.'; return; }
+    busy(btn, true, 'Un instant…');
+    try { await DB.signIn(lf.ident.value, lf.password.value); lf.password.value = ''; await enter(); } catch (x) { err.textContent = x.message; } finally { busy(btn, false); }
+  });
+  let t = 0;
+  sf.nickname.addEventListener('input', () => {
+    clearTimeout(t); const v = sf.nickname.value.trim(), s = $('#nickStatus');
+    s.textContent = ''; s.className = 'nick';
+    if (v.length < 2) return;
+    t = setTimeout(async () => {
+      const ok = await DB.nicknameAvailable(v).catch(() => true);
+      if (sf.nickname.value.trim() !== v) return;
+      s.textContent = ok ? 'Joli surnom, il est libre' : 'Déjà pris, essaie un autre'; s.className = 'nick ' + (ok ? 'ok' : 'ko');
+    }, 350);
+  });
+  sf.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = $('button[type=submit]', sf), err = $('.err', sf);
+    err.textContent = '';
+    const f = Object.fromEntries(new FormData(sf));
+    if (!f.first_name.trim() || !f.nickname.trim() || !f.email.trim() || !f.birthdate) { err.textContent = 'Remplis ton prénom, ton surnom, ta date de naissance et ton e-mail.'; return; }
+    if ((f.password || '').length < 6) { err.textContent = 'Mot de passe : 6 caractères minimum.'; return; }
+    busy(btn, true, 'Création…');
+    try {
+      const res = await DB.signUp({ ...f, first_name: f.first_name.trim(), last_name: (f.last_name || '').trim(), nickname: f.nickname.trim(), color: '#e8173f' });
+      if (res.needsConfirm) {
+        err.textContent = '';
+        sf.innerHTML = '<p class="invite-ok">Ton compte est créé. Ouvre l\'e-mail qu\'on vient de t\'envoyer pour le confirmer, puis reviens te connecter.</p>';
+        return;
+      }
+      await enter();
+    } catch (x) { err.textContent = x.message; } finally { busy(btn, false); }
+  });
+}
+
+/* ---------------------------------------------------------------- entrée */
+function hideBoot() { $('#boot').classList.add('gone'); }
+async function enter() {
+  try {
+    const [, mod] = await Promise.all([loadContext(), S ? Promise.resolve(S) : import('./scene.js')]);
+    S = mod;
+  } catch (e) {
+    if (e.code === 'not_member') { await DB.signOut(); return showAuth(e.message); }
+    return showAuth(e.message);
+  }
+  clearInterval(authTimer);
+  if (location.search.includes('invite=')) history.replaceState(null, '', location.pathname + (DB.demo ? '?demo' : '') + location.hash);
+  $('#auth').hidden = true; $('#app').hidden = false; hideBoot();
+  paintMe();
+  route();
+  maybeParty();
+}
+function paintMe() {
+  $('#meName').textContent = nick(ctx.me);
+  $('.me-dot').textContent = nick(ctx.me).slice(0, 1).toUpperCase();
+  $('#nav').innerHTML = NAV.map(([h, k, l]) => `<a href="${h}" data-k="${k}">${ic(k === 'home' ? 'home' : k)}<span>${l}</span></a>`).join('');
+}
+const NAV = [['#/', 'home', 'Nous'], ['#/avatar', 'user', 'Avatar'], ['#/vision', 'board', 'Vision'], ['#/lettres', 'mail', 'Lettres'], ['#/souvenirs', 'photo', 'Souvenirs']];
+
+/* ---------------------------------------------------------------- routeur */
+const view = $('#view');
+let tick = 0;
+let homeEl = null, home3d = null, studioEl = null, studio3d = null;
+function route() {
+  if ($('#app').hidden) return;
+  const path = location.hash.replace(/^#\/?/, '').split('/')[0] || '';
+  const pages = { '': pageHome, avatar: pageAvatar, vision: pageVision, lettres: pageLetters, souvenirs: pageMemories };
+  const fn = pages[path] || pageHome;
+  clearInterval(tick);
+  home3d && home3d.setActive(false); studio3d && studio3d.setActive(false);
+  view.replaceChildren();
+  view.style.animation = 'none'; void view.offsetWidth; view.style.animation = '';
+  $$('#nav a').forEach((a) => { if (a.getAttribute('href') === '#/' + path) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+  fn();
+  scrollTo({ top: 0 });
+}
+addEventListener('hashchange', route);
+
+/* ---------------------------------------------------------------- accueil */
+function avatarsCfg() { return ctx.users.map((u, i) => S.cleanAvatar(u.avatar, i)); }
+function pageHome() {
+  if (!homeEl) {
+    homeEl = document.createElement('div');
+    homeEl.innerHTML = `
+    <section class="hero">
+      <div class="stage" id="homeStage"><div class="hint">${ic('tap', 16)}Touche-nous, ou touche la rose</div></div>
+      <div class="side">
+        <span class="eyebrow"><i class="dot"></i><span id="sinceTxt"></span></span>
+        <div class="big" id="days"><span>…</span><small>jours à s'aimer</small></div>
+        <div class="units" id="units"></div>
+        <div class="next"><div><p id="nextLbl"></p><div class="cd" id="nextCd">…</div></div><button class="btn" id="preview">Aperçu de la surprise</button></div>
+      </div>
+    </section>
+    <div class="marquee" aria-hidden="true"><div id="mq"></div></div>
+    <section class="wrap"><div class="bento" id="bento"></div></section>`;
+    const mq = (S.LANGS).map((l) => `<span>${esc(l)}</span><i>♥</i>`).join('');
+    $('#mq', homeEl).innerHTML = mq + mq;
+    $('#preview', homeEl).addEventListener('click', () => party(moments(), true));
+    home3d = S.createHome($('#homeStage', homeEl), {
+      onTap: (what, i) => {
+        if (what === 'rose') toast(S.LANGS[Math.floor(Math.random() * S.LANGS.length)]);
+        else toast(ctx.users[i].id === ctx.me.id ? 'Coucou toi !' : `${nick(ctx.users[i])} te fait coucou`);
+      },
+    });
+    if (!home3d) $('#homeStage', homeEl).insertAdjacentHTML('afterbegin', `<div class="empty" style="position:absolute;inset:20px;display:grid;place-items:center">${STK.heart}</div>`);
+  }
+  view.append(homeEl);
+  if (home3d) { home3d.setAvatars(avatarsCfg()); home3d.setActive(true); }
+  const tg = together();
+  $('#sinceTxt', homeEl).textContent = tg ? `Ensemble depuis le ${fmtDay(tg.start)}` : 'Choisissez votre date dans les réglages';
+  const paintTick = () => {
+    const now = new Date(), t = together(now);
+    $('#days span', homeEl).textContent = t ? t.days.toLocaleString('fr-FR') : '?';
+    $('#units', homeEl).innerHTML = t ? [[t.y, t.y > 1 ? 'ans' : 'an'], [t.m, 'mois'], [t.d, t.d > 1 ? 'jours' : 'jour'], [now.getHours(), 'h'], [now.getMinutes(), 'min'], [now.getSeconds(), 's']]
+      .map(([v, l], i) => `<div><b>${i > 2 ? pad(v) : v}</b><span>${l}</span></div>`).join('') : '';
+    const ms = moments(now), at = ms[0].at; let s = Math.max(0, Math.floor((at - now) / 1000));
+    const D = Math.floor(s / 86400); s %= 86400;
+    $('#nextLbl', homeEl).textContent = momentLabel(ms) + ' · ' + fmtDay(at);
+    $('#nextCd', homeEl).textContent = D === 0 && at <= now ? "C'est aujourd'hui !" : `J-${D} · ${pad(Math.floor(s / 3600))}:${pad(Math.floor((s % 3600) / 60))}:${pad(s % 60)}`;
+  };
+  paintTick(); tick = setInterval(paintTick, 1000);
+  paintBento();
+}
+async function paintBento() {
+  const b = $('#bento', homeEl);
+  let sealed = 0, total = 0;
+  try { const l = await DB.letters.list(); total = l.received.length; sealed = l.received.filter((x) => !x.is_open).length; } catch (e) { /* rien */ }
+  const tile = (href, cls, icon, title, sub, count) => `<a class="tile ${cls}" href="${href}"><div class="ic">${ic(icon, 26)}</div>${count ? `<span class="count">${count}</span>` : ''}<div><h3>${title}</h3><p>${sub}</p></div></a>`;
+  b.innerHTML =
+    tile('#/lettres', 'hot', 'mail', total ? (sealed ? 'Une lettre t\'attend' : 'Tes lettres') : 'Lettres', total ? (sealed ? `${sealed} encore scellée${sealed > 1 ? 's' : ''}, patience…` : `${total} lettre${total > 1 ? 's' : ''} pour toi`) : 'Écris-lui quelque chose qui s\'ouvrira au bon moment.', total || '') +
+    tile('#/vision', 'lilac', 'board', 'Vision boards', 'Nos rêves pour la suite, en photos, épingles et petits mots.') +
+    tile('#/avatar', '', 'user', 'Mon avatar', 'Coiffure, tenue, accessoires : habille ton toi en 3D.') +
+    tile('#/souvenirs', '', 'photo', 'Souvenirs', 'Nos moments, en polaroids.');
+}
+
+/* ---------------------------------------------------------------- avatar */
+function pageAvatar() {
+  const idx = ctx.users.findIndex((u) => u.id === ctx.me.id);
+  let cfg = S.cleanAvatar(ctx.me.avatar, idx < 0 ? 0 : idx);
+  if (!studioEl) {
+    studioEl = document.createElement('section'); studioEl.className = 'wrap studio';
+    studioEl.innerHTML = `<div class="stage" id="studioStage"><div class="hint">Glisse pour le faire tourner</div></div>
+      <div><span class="eyebrow"><i class="dot"></i>Studio avatar</span>
+      <h1 style="margin-top:10px">Ton petit toi en 3D</h1>
+      <p class="muted" style="margin-top:8px">Il apparaît sur l'accueil, à côté de l'autre. Il te suit du regard et fait coucou quand on le touche.</p>
+      <div id="opts"></div>
+      <div style="display:flex;gap:10px;margin-top:24px;flex-wrap:wrap"><button class="btn" id="saveAv">Enregistrer mon avatar</button><button class="btn ghost" id="randAv">Surprends-moi</button></div></div>`;
+    studio3d = S.createStudio($('#studioStage', studioEl));
+  }
+  view.append(studioEl);
+  const paint = () => {
+    $('#opts', studioEl).innerHTML = S.OPTS.map((o) => `<div class="opt"><h3>${o.l}</h3><div class="chips">${o.sw
+      ? o.sw.map((v) => `<button class="sw" style="background:${v}" data-k="${o.k}" data-v="${v}" aria-label="${o.l} ${v}" aria-pressed="${cfg[o.k] === v}"></button>`).join('')
+      : o.ch.map(([v, l]) => `<button data-k="${o.k}" data-v="${v}" aria-pressed="${cfg[o.k] === v}">${l}</button>`).join('')}</div></div>`).join('');
+  };
+  paint(); studio3d && studio3d.set(cfg); studio3d && studio3d.setActive(true);
+  $('#opts', studioEl).onclick = (e) => { const b = e.target.closest('[data-k]'); if (!b) return; cfg = { ...cfg, [b.dataset.k]: b.dataset.v }; paint(); studio3d && studio3d.set(cfg, true); };
+  $('#randAv', studioEl).onclick = () => { const p = (a) => a[Math.floor(Math.random() * a.length)]; cfg = Object.fromEntries(S.OPTS.map((o) => [o.k, o.sw ? p(o.sw) : p(o.ch)[0]])); paint(); studio3d && studio3d.set(cfg, true); };
+  $('#saveAv', studioEl).onclick = async (e) => {
+    busy(e.currentTarget, true, 'Enregistrement…');
+    try { await DB.saveProfile({ avatar: cfg }); ctx.me.avatar = cfg; const u = ctx.users.find((x) => x.id === ctx.me.id); if (u) u.avatar = cfg; studio3d && studio3d.cheer(); toast('Avatar enregistré'); } catch (x) { toast(x.message); } finally { busy(e.currentTarget, false); }
+  };
+}
+
+/* ---------------------------------------------------------------- vision boards */
+const BW = 1200, BH = 800;
+let curBoard = null;
+async function pageVision() {
+  view.innerHTML = `<section class="wrap"><div class="head"><div><span class="eyebrow"><i class="dot"></i>Vision boards</span><h1 style="margin-top:8px">On dessine la suite</h1></div><div class="tabs" id="btabs"></div></div><div id="bzone"><div class="empty">Chargement…</div></div></section>`;
+  let boards;
+  try { boards = await DB.boards.list(); } catch (e) { $('#bzone').innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
+  const label = (b) => b.owner_id == null ? 'Nous deux' : b.owner_id === ctx.me.id ? 'Le mien' : nick(ctx.users.find((u) => u.id === b.owner_id)) || 'Board';
+  const order = (b) => b.owner_id == null ? 0 : b.owner_id === ctx.me.id ? 1 : 2;
+  boards = boards.filter((b) => b.owner_id == null || ctx.users.some((u) => u.id === b.owner_id)).sort((a, b) => order(a) - order(b));
+  if (!boards.some((b) => b.id === curBoard)) curBoard = boards[0] && boards[0].id;
+  const paintTabs = () => { $('#btabs').innerHTML = boards.map((b) => `<button data-b="${b.id}" aria-pressed="${b.id === curBoard}">${b.locked ? ic('lock', 16) : ''}${esc(label(b))}</button>`).join(''); };
+  paintTabs();
+  $('#btabs').onclick = (e) => { const t = e.target.closest('[data-b]'); if (!t) return; curBoard = +t.dataset.b; paintTabs(); openBoard(curBoard, boards, paintTabs); };
+  if (curBoard) openBoard(curBoard, boards, paintTabs);
+}
+async function openBoard(id, boards, paintTabs) {
+  const zone = $('#bzone');
+  let data;
+  try { data = await DB.boards.get(id); } catch (e) { zone.innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
+  if (curBoard !== id) return;
+  const { board, items } = data, mine = board.owner_id === ctx.me.id, edit = !!board.can_edit;
+  const hidden = board.locked && !mine && board.owner_id != null;
+  zone.innerHTML = `
+    ${edit ? `<div class="tools" id="tools">
+      <button data-add="image">${ic('photo')}<span>Photo</span></button>
+      <button data-add="pin">${ic('pin')}<span>Pinterest</span></button>
+      <button data-add="carnet">${ic('book')}<span>Carnet</span></button>
+      <button data-add="note">${ic('note')}<span>Post-it</span></button>
+      <button data-add="goals">${ic('list')}<span>Objectifs</span></button>
+      <button data-add="polaroid">${ic('polaroid')}<span>Polaroid</span></button>
+      <button data-add="sticker">${ic('star')}<span>Sticker</span></button>
+      <span class="sep"></span>
+      ${mine ? `<button class="lockbtn" id="lockBtn" aria-pressed="${board.locked}">${ic(board.locked ? 'lock' : 'unlock')}<span>${board.locked ? 'Verrouillé' : 'Verrouiller'}</span></button>` : ''}
+      <form class="pinform" id="pinform" hidden><input name="url" type="url" inputmode="url" placeholder="Colle le lien d'une épingle (pinterest.fr/pin/… ou pin.it/…)" aria-label="Lien Pinterest"><button class="btn sm" type="submit">Ajouter</button></form>
+      <div class="stickers" id="stickers" hidden>${Object.keys(STK).map((k) => `<button class="iconbtn" data-stk="${k}" aria-label="Sticker ${k}">${STK[k]}</button>`).join('')}</div>
+    </div>` : ''}
+    <div class="boardwrap" id="bwrap"><div class="boardsize" id="bsize"><div class="board" id="board"></div></div></div>
+    <p class="muted small" style="margin:10px 4px 0">${hidden ? '' : edit ? 'Déplace tout au doigt ou à la souris. Touche un texte pour l\'écrire.' : 'Tu regardes son board : lui seul peut le modifier.'}</p>`;
+  const el = $('#board'), wrap = $('#bwrap'), size = $('#bsize');
+  let scale = 1;
+  const fit = () => {
+    scale = Math.max(0.55, Math.min(1, wrap.clientWidth / BW));
+    el.style.transform = `scale(${scale})`; size.style.width = BW * scale + 'px'; size.style.height = BH * scale + 'px';
+  };
+  fit(); new ResizeObserver(fit).observe(wrap);
+  if (hidden) {
+    el.insertAdjacentHTML('beforeend', `<div class="lockcover"><div class="pad"><div class="ring">${ic('lock', 36)}</div><h2>Son board est verrouillé</h2><p class="muted">Rien à voir ici pour l'instant. Même la base de données te le cache.</p></div></div>`);
+  }
+  const list = items.slice();
+  const render = () => { el.querySelectorAll('.it').forEach((n) => n.remove()); el.insertAdjacentHTML('afterbegin', list.map(itemHTML).join('')); };
+  function itemHTML(it) {
+    const d = it.data || {}, g = GRADS[(d.grad ?? it.id) % GRADS.length];
+    const ed = edit ? ' data-edit' : '';
+    let inner = '';
+    const src = it.image_url || (/^https:\/\//.test(d.src || '') ? d.src : '');
+    switch (it.kind) {
+      case 'image': inner = `<div class="k-photo">${src ? `<img src="${esc(src)}" alt="" loading="lazy">` : `<div style="aspect-ratio:4/3;background:${g}"></div>`}${it.content || edit ? `<p data-f="content"${ed}>${esc(it.content)}</p>` : ''}</div>`; break;
+      case 'pin': inner = `<div class="k-pin"><div class="img" style="--g:${g}">${src ? `<img src="${esc(src)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : '<div style="height:200px"></div>'}</div><p data-f="content"${ed}>${esc(it.content)}</p>${/^https:\/\//.test(d.url || '') ? `<a href="${esc(d.url)}" target="_blank" rel="noopener">${ic('pin', 12)}Voir sur Pinterest</a>` : `<a>${ic('pin', 12)}Pinterest</a>`}</div>`; break;
+      case 'polaroid': inner = `<div class="k-pol"><div class="img" style="--g:${g}">${src ? `<img src="${esc(src)}" alt="" loading="lazy">` : ''}</div><p data-f="content"${ed}>${esc(it.content)}</p></div>`; break;
+      case 'carnet': inner = `<div class="k-carnet"><h4 data-f="data.title"${ed}>${esc(d.title || 'Page')}</h4><div data-f="content"${ed}>${esc(it.content)}</div></div>`; break;
+      case 'goals': case 'goal': {
+        const goals = Array.isArray(d.items) ? d.items : [[it.content, !!it.done]];
+        inner = `<div class="k-goals"><h4 data-f="${it.kind === 'goal' ? 'x' : 'content'}"${it.kind === 'goals' ? ed : ''}>${esc(it.kind === 'goal' ? 'Objectif' : it.content || 'Objectifs')}</h4>${goals.map(([t, c], gi) => `<label><input type="checkbox" data-g="${gi}" ${c ? 'checked' : ''} ${edit ? '' : 'disabled'}><span data-f="goal:${gi}"${ed}>${esc(t)}</span></label>`).join('')}${edit && it.kind === 'goals' ? '<button class="add" data-addgoal>+ ajouter</button>' : ''}</div>`;
+        break;
+      }
+      case 'sticker': inner = `<div class="k-stk">${STK[it.content] || `<div class="emo">${esc(it.content)}</div>`}</div>`; break;
+      default: inner = `<div class="k-note ${esc(it.color || '')}" data-f="content"${ed}>${esc(it.content)}</div>`;
+    }
+    return `<div class="it" data-id="${it.id}" style="left:${it.x}px;top:${it.y}px;width:${it.w}px;transform:rotate(${it.rot || 0}deg);z-index:${it.z}">${inner}${edit ? `<button class="del" data-del aria-label="Retirer">${ic('x', 14)}</button>` : ''}</div>`;
+  }
+  render();
+  if (!list.length && !hidden) el.insertAdjacentHTML('beforeend', `<div class="empty" id="bempty" style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:440px">${edit ? 'Ton board est tout neuf. Ajoute une photo, une épingle Pinterest, une page de carnet…' : 'Rien ici pour l\'instant.'}</div>`);
+  if (hidden || !edit) return;
+
+  const find = (n) => list.find((x) => x.id === +n.closest('.it').dataset.id);
+  let topZ = Math.max(1, ...list.map((x) => x.z || 1));
+  // déplacer
+  let drag = null;
+  el.addEventListener('pointerdown', (e) => {
+    const n = e.target.closest('.it'); if (!n) return;
+    if (e.target.closest('input,button,a,[contenteditable=true]')) return;
+    const it = find(n);
+    drag = { n, it, sx: e.clientX, sy: e.clientY, ox: it.x, oy: it.y, moved: false, target: e.target };
+    n.setPointerCapture(e.pointerId);
+  });
+  el.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    const dx = (e.clientX - drag.sx) / scale, dy = (e.clientY - drag.sy) / scale;
+    if (!drag.moved && Math.hypot(dx, dy) < 4) return;
+    if (!drag.moved) { drag.moved = true; drag.n.classList.add('drag'); drag.it.z = ++topZ; drag.n.style.zIndex = topZ; }
+    drag.it.x = Math.round(Math.max(-40, Math.min(BW - 60, drag.ox + dx))); drag.it.y = Math.round(Math.max(-40, Math.min(BH - 60, drag.oy + dy)));
+    drag.n.style.left = drag.it.x + 'px'; drag.n.style.top = drag.it.y + 'px';
+  });
+  const end = () => {
+    if (!drag) return;
+    const d = drag; drag = null; d.n.classList.remove('drag');
+    if (d.moved) { DB.boards.updateItem(d.it.id, { x: d.it.x, y: d.it.y, z: d.it.z }).catch((x) => toast(x.message)); return; }
+    const f = d.target.closest('[data-edit]');
+    $$('.it.sel', el).forEach((x) => x.classList.remove('sel')); d.n.classList.add('sel');
+    if (f) {
+      f.contentEditable = 'true'; f.focus();
+      const r = document.createRange(); r.selectNodeContents(f); r.collapse(false); const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+    }
+  };
+  el.addEventListener('pointerup', end); el.addEventListener('pointercancel', () => { if (drag) { drag.n.classList.remove('drag'); drag = null; } });
+  // écrire
+  el.addEventListener('focusout', (e) => {
+    const f = e.target.closest('[data-f]'); if (!f || f.contentEditable !== 'true') return;
+    f.contentEditable = 'false';
+    const it = find(f), key = f.dataset.f, val = f.innerText.replace(/\n{3,}/g, '\n\n').trim().slice(0, 2000);
+    const data = { ...(it.data || {}) }; let fields;
+    if (key === 'content') { if (val === (it.content || '')) return; it.content = val; fields = { content: val }; }
+    else if (key === 'data.title') { data.title = val; it.data = data; fields = { data }; }
+    else if (key.startsWith('goal:')) { const gi = +key.slice(5); data.items = (data.items || []).map((g, i) => i === gi ? [val, g[1]] : g).filter((g, i) => g[0] || i !== gi); it.data = data; fields = { data }; }
+    if (fields) DB.boards.updateItem(it.id, fields).catch((x) => toast(x.message));
+  });
+  el.addEventListener('keydown', (e) => { if (e.key === 'Escape' && e.target.isContentEditable) e.target.blur(); });
+  el.addEventListener('change', (e) => {
+    const c = e.target.closest('[data-g]'); if (!c) return;
+    const it = find(c);
+    if (it.kind === 'goal') { it.done = c.checked; DB.boards.updateItem(it.id, { done: c.checked }).catch((x) => toast(x.message)); return; }
+    const data = { ...(it.data || {}) }; data.items = (data.items || []).map((g, i) => i === +c.dataset.g ? [g[0], c.checked] : g); it.data = data;
+    DB.boards.updateItem(it.id, { data }).catch((x) => toast(x.message));
+    if (c.checked) toast('Bravo !');
+  });
+  el.addEventListener('click', async (e) => {
+    if (e.target.closest('[data-del]')) {
+      const it = find(e.target);
+      try { await DB.boards.deleteItem(it); list.splice(list.indexOf(it), 1); render(); } catch (x) { toast(x.message); }
+    } else if (e.target.closest('[data-addgoal]')) {
+      const it = find(e.target), data = { ...(it.data || {}) }; data.items = [...(data.items || []), ['', false]]; it.data = data;
+      render();
+      const spans = $$(`.it[data-id="${it.id}"] [data-f^="goal:"]`, el), last = spans[spans.length - 1];
+      if (last) { last.contentEditable = 'true'; last.focus(); }
+    }
+  });
+  // ajouter
+  const spot = (w) => {
+    const vx = wrap.scrollLeft / scale, vw = Math.min(BW, wrap.clientWidth / scale);
+    return { x: Math.round(Math.max(10, Math.min(BW - w - 10, vx + rnd(0.15, 0.6) * vw))), y: Math.round(rnd(40, BH - 320)), rot: +rnd(-5, 5).toFixed(1) };
+  };
+  const add = async (fields, file) => {
+    try {
+      const it = await DB.boards.addItem(id, { ...spot(fields.w), ...fields }, file);
+      list.push(it); topZ = Math.max(topZ, it.z || 0); render(); $('#bempty') && $('#bempty').remove(); toast('Ajouté au board');
+      const n = $(`.it[data-id="${it.id}"]`, el); n && n.animate && !RM.matches && n.animate([{ transform: `rotate(${it.rot}deg) scale(.6)`, opacity: 0 }, { transform: `rotate(${it.rot}deg) scale(1)`, opacity: 1 }], { duration: 380, easing: 'cubic-bezier(.2,.8,.2,1)' });
+    } catch (x) { toast(x.message); }
+  };
+  $('#tools').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-add]'), s = e.target.closest('[data-stk]');
+    if (s) { $('#stickers').hidden = true; return add({ kind: 'sticker', content: s.dataset.stk, w: 96, rot: Math.round(rnd(-15, 15)) }); }
+    if (!b) return;
+    const k = b.dataset.add, grad = Math.floor(rnd(0, GRADS.length));
+    if (k === 'pin') { $('#pinform').hidden = !$('#pinform').hidden; $('#stickers').hidden = true; if (!$('#pinform').hidden) $('#pinform').url.focus(); return; }
+    if (k === 'sticker') { $('#stickers').hidden = !$('#stickers').hidden; $('#pinform').hidden = true; return; }
+    if (k === 'image') { const f = await filePick(); if (f) add({ kind: 'image', content: '', w: 280 }, f); return; }
+    if (k === 'polaroid') { const f = await filePick(); add({ kind: 'polaroid', content: 'Légende', w: 230, data: { grad } }, f || undefined); return; }
+    if (k === 'carnet') return add({ kind: 'carnet', content: 'Écris ici…', w: 320, data: { title: 'Nouvelle page' } });
+    if (k === 'note') return add({ kind: 'note', content: 'Une idée…', w: 210, color: NOTE_COLORS[Math.floor(rnd(0, 4))] });
+    if (k === 'goals') return add({ kind: 'goals', content: 'Objectifs', w: 270, data: { items: [['Premier objectif', false]] } });
+  });
+  $('#pinform').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const f = e.currentTarget, url = f.url.value.trim(), btn = $('button', f);
+    if (!url) return;
+    busy(btn, true, 'Lecture…');
+    try {
+      let r;
+      if (/\.(jpe?g|png|webp|gif)(\?.*)?$/i.test(url) && /^https:\/\//.test(url)) r = { image: url, title: '', url: '' };
+      else r = await DB.pinPreview(url);
+      await add({ kind: 'pin', content: r.title || 'Épingle', w: 210, data: { src: r.image || '', url: r.url || url, grad: Math.floor(rnd(0, GRADS.length)) } });
+      f.url.value = ''; f.hidden = true;
+    } catch (x) { toast(x.message); } finally { busy(btn, false); }
+  });
+  const lb = $('#lockBtn');
+  if (lb) lb.addEventListener('click', async () => {
+    try {
+      const b = await DB.boards.update(id, { locked: !board.locked });
+      board.locked = b.locked; const bb = boards.find((x) => x.id === id); if (bb) bb.locked = b.locked;
+      lb.setAttribute('aria-pressed', b.locked); lb.innerHTML = `${ic(b.locked ? 'lock' : 'unlock')}<span>${b.locked ? 'Verrouillé' : 'Verrouiller'}</span>`;
+      paintTabs(); toast(b.locked ? 'Verrouillé : personne d\'autre ne le voit' : 'Board visible par vous deux');
+    } catch (x) { toast(x.message); }
+  });
+}
+
+/* ---------------------------------------------------------------- lettres */
+function inviteCard() {
+  const code = ctx.settings.invite_code;
+  if (!code || ctx.users.length >= 2) return '';
+  const link = location.origin + location.pathname + '?invite=' + encodeURIComponent(code);
+  return `<div class="invite-card"><b>Sa place est réservée</b><p>Envoie-lui ce lien le jour J. Il ouvre directement la création de son compte, et tes lettres l'y attendront.</p>
+    <div class="invite-row"><code>${esc(link)}</code><button class="btn ghost sm" data-copy="${esc(link)}">${ic('copy', 16)}Copier</button></div></div>`;
+}
+document.addEventListener('click', async (e) => {
+  const c = e.target.closest('[data-copy]'); if (!c) return;
+  try { await navigator.clipboard.writeText(c.dataset.copy); toast('Lien copié'); } catch (x) { toast('Copie impossible : sélectionne le lien à la main'); }
+});
+const countdown = (d) => {
+  let s = Math.max(0, Math.floor((d - Date.now()) / 1000)); const D = Math.floor(s / 86400); s %= 86400;
+  return D > 0 ? `dans ${D} j ${Math.floor(s / 3600)} h` : `dans ${Math.floor(s / 3600)} h ${pad(Math.floor((s % 3600) / 60))} min`;
+};
+async function pageLetters() {
+  view.innerHTML = `<section class="wrap"><div class="head"><div><span class="eyebrow"><i class="dot"></i>Lettres</span><h1 style="margin-top:8px">Des mots qui s'ouvrent au bon moment</h1></div><button class="btn" id="write">${ic('edit', 18)}Écrire une lettre</button></div>
+    <div id="recv" class="letters"><div class="empty">Chargement…</div></div>
+    <div id="inv" style="margin-top:26px"></div>
+    <h2 style="margin-top:34px">Celles que tu as écrites</h2><div class="sent" id="sent"></div></section>`;
+  $('#inv').innerHTML = inviteCard();
+  $('#write').onclick = () => editLetter(null);
+  let data;
+  try { data = await DB.letters.list(); } catch (e) { $('#recv').innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
+  const from = (id) => nick(ctx.users.find((u) => u.id === id));
+  $('#recv').innerHTML = data.received.length ? data.received.map((l) => {
+    const at = l.unlock_at ? new Date(l.unlock_at) : null;
+    return `<button class="env ${l.is_open ? '' : 'sealed'}" data-l="${l.id}" aria-label="${esc(l.title)}"><span class="back"></span><span class="paper"></span><span class="front"></span><span class="flap"></span><span class="seal"><svg viewBox="0 0 24 24"><path d="${HEART}"/></svg></span>
+      <span class="lbl">${esc(l.title)}<small>De ${esc(from(l.from_id))} · ${l.is_open ? (l.opened_at ? 'déjà ouverte' : 'à ouvrir') : 's\'ouvre ' + countdown(at)}</small></span></button>`;
+  }).join('') : '<div class="empty">Pas encore de lettre pour toi… mais ça viendra.</div>';
+  $('#recv').onclick = async (e) => {
+    const b = e.target.closest('[data-l]'); if (!b) return;
+    const l = data.received.find((x) => x.id === +b.dataset.l);
+    if (!l.is_open) return toast(`Pas encore… elle s'ouvre le ${fmtDay(new Date(l.unlock_at))}`);
+    try {
+      const full = await DB.letters.open(l);
+      modal('', `<div class="paperview"><h2>${esc(full.title)}</h2>${esc(full.body)}</div><p class="muted small" style="margin-top:10px">De ${esc(from(full.from_id))}</p>`);
+    } catch (x) { toast(x.message); }
+  };
+  $('#sent').innerHTML = data.sent.length ? data.sent.map((l) => `<div class="row"><b>${esc(l.title)}</b><span class="pill ${l.is_open ? '' : 'hot'}">${l.to_id ? 'Pour ' + esc(from(l.to_id)) : 'Remise à son inscription'} · ${l.unlock_at ? (l.is_open ? 'ouverte depuis le ' : 's\'ouvre le ') + fmtDay(new Date(l.unlock_at)) : 'lisible tout de suite'}</span>
+    <button class="btn ghost sm" data-ed="${l.id}">${ic('edit', 16)}Modifier</button><button class="btn ghost sm" data-rm="${l.id}" aria-label="Supprimer">${ic('trash', 16)}</button></div>`).join('') : '<p class="muted">Aucune pour l\'instant.</p>';
+  $('#sent').onclick = async (e) => {
+    const ed = e.target.closest('[data-ed]'), rm = e.target.closest('[data-rm]');
+    if (ed) editLetter(data.sent.find((x) => x.id === +ed.dataset.ed));
+    if (rm) {
+      const l = data.sent.find((x) => x.id === +rm.dataset.rm);
+      modal('Supprimer cette lettre ?', `<p>« ${esc(l.title)} » sera effacée pour de bon.</p><div style="display:flex;gap:10px;margin-top:18px"><button class="btn" id="yes">Supprimer</button><button class="btn ghost" id="no">Garder</button></div>`, (m) => {
+        $('#no', m).onclick = closeModal;
+        $('#yes', m).onclick = async () => { try { await DB.letters.remove(l); closeModal(); pageLetters(); } catch (x) { toast(x.message); } };
+      });
+    }
+  };
+}
+function editLetter(l) {
+  const o = ctx.other;
+  const toLocal = (iso) => { if (!iso) return ''; const d = new Date(iso); return `${localISO(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+  const ny = new Date(new Date().getFullYear() + 1, 0, 1);
+  modal(l ? 'Modifier la lettre' : (o ? `Une lettre pour ${nick(o)}` : 'Une lettre pour ton amour'), `
+    <form class="form" id="lf">
+      <label>Titre<input name="title" maxlength="120" value="${esc(l ? l.title : '')}" placeholder="Pour tes 1er janvier"></label>
+      <label>Ta lettre<textarea name="body" rows="10" style="font:500 22px/1.35 var(--fh)">${esc(l ? l.body : '')}</textarea></label>
+      <label>Scellée jusqu'au <small>(vide = lisible tout de suite)</small><input name="unlock" type="datetime-local" value="${esc(l ? toLocal(l.unlock_at) : `${localISO(ny)}T00:00`)}"></label>
+      ${o ? '' : '<p class="muted small">Elle sera remise automatiquement dès que son compte sera créé.</p>'}
+      <p class="err"></p>
+      <button class="btn big" type="submit">${l ? 'Enregistrer' : 'Sceller la lettre'}</button>
+    </form>`, (m) => {
+    $('#lf', m).onsubmit = async (e) => {
+      e.preventDefault();
+      const f = e.currentTarget, btn = $('button[type=submit]', f);
+      if (!f.title.value.trim() || !f.body.value.trim()) { $('.err', f).textContent = 'Donne-lui un titre et écris quelques mots.'; return; }
+      const fields = { title: f.title.value.trim(), body: f.body.value, unlock_at: f.unlock.value ? new Date(f.unlock.value).toISOString() : null };
+      busy(btn, true, 'Envoi…');
+      try {
+        if (l) await DB.letters.update(l, fields); else await DB.letters.create({ ...fields, to_id: o ? o.id : null });
+        closeModal(); toast(l ? 'Lettre modifiée' : 'Lettre scellée'); if (location.hash.startsWith('#/lettres')) pageLetters(); else location.hash = '#/lettres';
+      } catch (x) { $('.err', f).textContent = x.message; busy(btn, false); }
+    };
+  });
+}
+
+/* ---------------------------------------------------------------- souvenirs */
+async function pageMemories() {
+  view.innerHTML = `<section class="wrap"><div class="head"><div><span class="eyebrow"><i class="dot"></i>Souvenirs</span><h1 style="margin-top:8px">Nos moments</h1></div><button class="btn" id="addMem">${ic('plus', 18)}Ajouter un souvenir</button></div><div class="mems" id="mems"><div class="empty">Chargement…</div></div></section>`;
+  $('#addMem').onclick = () => editMemory(null);
+  let mems;
+  try { mems = await DB.memories.list(); } catch (e) { $('#mems').innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
+  if (!mems.length) { $('#mems').outerHTML = '<div class="empty">Ajoutez votre premier souvenir : une photo, une date, deux lignes.</div>'; return; }
+  $('#mems').innerHTML = mems.map((m, i) => `<article class="mem" style="--r:${[-2, 1.5, -1, 2][i % 4]}deg">${m.photo_url ? `<img src="${esc(m.photo_url)}" alt="" loading="lazy">` : '<div class="noimg"></div>'}
+    <h3>${esc(m.title)}</h3>${m.happened_on ? `<time>${fmtDay(parseDay(m.happened_on))}</time>` : ''}${m.body ? `<p>${esc(m.body)}</p>` : ''}
+    <div class="acts"><button class="btn ghost sm" data-ed="${m.id}">${ic('edit', 16)}Modifier</button></div></article>`).join('');
+  $('#mems').onclick = (e) => { const b = e.target.closest('[data-ed]'); if (b) editMemory(mems.find((x) => x.id === +b.dataset.ed)); };
+}
+function editMemory(m) {
+  let file = null;
+  modal(m ? 'Modifier le souvenir' : 'Un nouveau souvenir', `
+    <form class="form" id="mf">
+      <label>Titre<input name="title" maxlength="200" value="${esc(m ? m.title : '')}" required></label>
+      <label>Date<input name="date" type="date" value="${esc(m ? m.happened_on || '' : '')}"></label>
+      <label>Quelques mots<textarea name="body" rows="4">${esc(m ? m.body : '')}</textarea></label>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center"><button type="button" class="btn ghost" id="pick">${ic('photo', 18)}${m && m.photo ? 'Changer la photo' : 'Choisir une photo'}</button><span class="muted small" id="pname"></span></div>
+      <p class="err"></p>
+      <div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn" type="submit">Enregistrer</button>${m ? '<button class="btn ghost" type="button" id="del">Supprimer</button>' : ''}</div>
+    </form>`, (root) => {
+    $('#pick', root).onclick = async () => { file = await filePick(); $('#pname', root).textContent = file ? file.name : ''; };
+    const d = $('#del', root);
+    if (d) d.onclick = async () => { if (d.dataset.sure) { try { await DB.memories.remove(m); closeModal(); pageMemories(); } catch (x) { toast(x.message); } } else { d.dataset.sure = 1; d.textContent = 'Vraiment ? Touche encore'; } };
+    $('#mf', root).onsubmit = async (e) => {
+      e.preventDefault();
+      const f = e.currentTarget, btn = $('button[type=submit]', f);
+      if (!f.title.value.trim()) { $('.err', f).textContent = 'Il faut au moins un titre.'; return; }
+      const fields = { title: f.title.value.trim(), happened_on: f.date.value || null, body: f.body.value.trim() };
+      busy(btn, true, 'Envoi…');
+      try { if (m) await DB.memories.update(m, fields, file, false); else await DB.memories.create(fields, file); closeModal(); pageMemories(); toast('Souvenir enregistré'); }
+      catch (x) { $('.err', f).textContent = x.message; busy(btn, false); }
+    };
+  });
+}
+
+/* ---------------------------------------------------------------- réglages */
+$('#meBtn').addEventListener('click', () => {
+  modal('Réglages', `
+    <form class="form" id="sf">
+      <label>Ta date de naissance<input name="birthdate" type="date" value="${esc(ctx.me.birthdate || '')}"></label>
+      <label>On est ensemble depuis le<input name="start" type="date" value="${esc(ctx.settings.start_date || '')}"></label>
+      <p class="err"></p>
+      <button class="btn" type="submit">Enregistrer</button>
+    </form>
+    <div style="margin-top:22px">${inviteCard()}</div>
+    <form class="form" id="pf" style="margin-top:22px"><label>Nouveau mot de passe<input name="pw" type="password" minlength="6" autocomplete="new-password"></label><button class="btn ghost" type="submit">Changer le mot de passe</button></form>
+    <div style="margin-top:22px;display:flex;gap:10px;flex-wrap:wrap"><button class="btn ghost" id="logout">Se déconnecter</button></div>`, (root) => {
+    $('#sf', root).onsubmit = async (e) => {
+      e.preventDefault(); const f = e.currentTarget, btn = $('button', f);
+      busy(btn, true, 'Enregistrement…');
+      try {
+        if (f.birthdate.value !== (ctx.me.birthdate || '')) await DB.saveProfile({ birthdate: f.birthdate.value || null });
+        if (f.start.value && f.start.value !== ctx.settings.start_date) await DB.saveSettings({ start_date: f.start.value });
+        await loadContext(); closeModal(); toast('Réglages enregistrés'); route();
+      } catch (x) { $('.err', f).textContent = x.message; busy(btn, false); }
+    };
+    $('#pf', root).onsubmit = async (e) => {
+      e.preventDefault(); const v = e.currentTarget.pw.value;
+      if (v.length < 6) return toast('6 caractères minimum');
+      try { await DB.updatePassword(v); closeModal(); toast('Mot de passe changé'); } catch (x) { toast(x.message); }
+    };
+    $('#logout', root).onclick = async () => { closeModal(); await DB.signOut(); home3d && home3d.setActive(false); showAuth(); };
+  });
+});
+
+/* ---------------------------------------------------------------- la fête */
+let fx = null;
+function fireworks(cv) {
+  const c = cv.getContext('2d'); let W = 0, H = 0, parts = [], run = false, raf = 0, last = 0;
+  const cols = ['#ff4d8d', '#ffd23f', '#7cdcc0', '#b69cff', '#ffffff', '#ff8a5c'];
+  const size = () => { const d = Math.min(devicePixelRatio, 1.5); W = cv.clientWidth; H = cv.clientHeight; cv.width = W * d; cv.height = H * d; c.setTransform(d, 0, 0, d, 0, 0); };
+  const burst = () => {
+    const x = rnd(0.12, 0.88) * W, y = rnd(0.1, 0.5) * H, col = cols[Math.floor(rnd(0, cols.length))], n = 70;
+    for (let i = 0; i < n; i++) { const a = (i / n) * 6.283, s = rnd(1.5, 4.3); parts.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, l: 1, col, h: Math.random() < 0.22 }); }
+  };
+  const loop = (t) => {
+    if (!run) return; raf = requestAnimationFrame(loop);
+    c.globalCompositeOperation = 'source-over'; c.fillStyle = 'rgba(22,4,16,.22)'; c.fillRect(0, 0, W, H); c.globalCompositeOperation = 'lighter';
+    if (t - last > 420) { burst(); last = t; }
+    parts = parts.filter((p) => p.l > 0);
+    for (const p of parts) {
+      p.x += p.vx; p.y += p.vy; p.vy += 0.045; p.vx *= 0.985; p.vy *= 0.985; p.l -= 0.012;
+      c.globalAlpha = Math.max(p.l, 0); c.fillStyle = p.col;
+      if (p.h) { c.font = '15px sans-serif'; c.fillText('♥', p.x, p.y); } else { c.beginPath(); c.arc(p.x, p.y, 1.8, 0, 6.283); c.fill(); }
+    }
+    c.globalAlpha = 1;
+  };
+  return {
+    start() { size(); if (RM.matches) { for (let i = 0; i < 5; i++) burst(); c.fillStyle = '#160410'; c.fillRect(0, 0, W, H); for (const p of parts) { c.fillStyle = p.col; c.fillRect(p.x + p.vx * 18, p.y + p.vy * 18, 2.5, 2.5); } parts = []; return; } run = true; raf = requestAnimationFrame(loop); },
+    stop() { run = false; cancelAnimationFrame(raf); parts = []; },
+  };
+}
+function letters(text, start = 0) {
+  let i = start;
+  return text.split(' ').map((w) => `<span class="w">${[...w].map((ch) => `<span class="c" style="--i:${i++}">${esc(ch)}</span>`).join('')}</span>`).join(' ');
+}
+async function party(ms, preview) {
+  const me = ctx.me, kinds = ms.map((m) => m.kind), year = ms[0].at.getFullYear();
+  const myBday = ms.some((m) => m.kind === 'bday' && m.user.id === me.id);
+  const other = ms.find((m) => m.kind === 'bday' && m.user.id !== me.id);
+  let l1;
+  if (myBday && kinds.includes('ny')) l1 = `Bonne année & joyeux anniversaire ${nick(me)}`;
+  else if (myBday) l1 = `Joyeux anniversaire ${nick(me)}`;
+  else if (other && kinds.includes('ny')) l1 = `Bonne année ${year} ! Et c'est l'anniversaire de ${nick(other.user)}`;
+  else if (other) l1 = `C'est l'anniversaire de ${nick(other.user)}`;
+  else if (kinds.includes('ny')) l1 = `Bonne année ${year}`;
+  else l1 = 'Joyeux anniversaire à nous';
+  const tg = together(ms[0].at), yrs = tg ? tg.y : 0;
+  const l2 = yrs > 0 ? `${yrs} an${yrs > 1 ? 's' : ''} d'amour, et ce n'est que le début.` : 'Que cette année soit la plus belle.';
+  $('#partyMsg').innerHTML = `${preview ? '<span class="pill" style="background:rgba(255,255,255,.12);color:#fff;box-shadow:none">Aperçu</span>' : ''}<div class="l1">${letters(l1)}</div><p class="l2">${esc(l2)}</p><button class="btn go" id="toGuide">Découvrir ${myBday || !preview ? 'ta surprise' : 'la surprise'}</button>`;
+  $('#party').hidden = false;
+  fx = fx || fireworks($('#fx')); fx.start();
+  $('#partyX').focus();
+  let sealed = 0;
+  try { const l = await DB.letters.list(); sealed = l.received.length; } catch (e) { /* rien */ }
+  $('#toGuide').onclick = () => {
+    $('#partyMsg').innerHTML = `<div class="guide"><h2>Ton petit guide</h2>
+      <a href="#/lettres" data-close><span class="gi">${ic('mail', 22)}</span><p><b>${sealed ? 'Une lettre t\'attend' : 'Les lettres'}</b><span>${sealed ? 'Elle vient de se desceller. Ouvre-la.' : 'Écris-en une qui s\'ouvrira au bon moment.'}</span></p></a>
+      <a href="#/avatar" data-close><span class="gi">${ic('user', 22)}</span><p><b>Ton avatar 3D</b><span>Coiffure, tenue, accessoires : à toi de jouer.</span></p></a>
+      <a href="#/vision" data-close><span class="gi">${ic('board', 22)}</span><p><b>Ton vision board ${year}</b><span>Photos, épingles Pinterest, carnet. Et un cadenas rien que pour toi.</span></p></a>
+      <button class="btn" data-close style="justify-self:start;margin-top:6px">C'est parti</button></div>`;
+  };
+}
+function closeParty() { $('#party').hidden = true; fx && fx.stop(); }
+$('#partyX').addEventListener('click', closeParty);
+$('#partyMsg').addEventListener('click', (e) => { if (e.target.closest('[data-close]')) closeParty(); });
+function maybeParty() {
+  const now = new Date(), ms = moments(now);
+  if (ms[0].at.getTime() !== new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()) return;
+  const key = `mat-party-${ctx.me.id}-${localISO(now)}`;
+  try { if (localStorage.getItem(key)) return; localStorage.setItem(key, '1'); } catch (e) { /* stockage indisponible */ }
+  party(ms, false);
+}
+/* À minuit pile, si le site est ouvert, la fête démarre toute seule. */
+setInterval(() => { const n = new Date(); if (!$('#app').hidden && n.getHours() === 0 && n.getMinutes() === 0 && n.getSeconds() < 2) maybeParty(); }, 1000);
+
+/* ---------------------------------------------------------------- démarrage */
+wireAuth();
+(async () => {
+  const user = await DB.session().catch(() => null);
+  if (DB.onSignedOut) DB.onSignedOut(() => { if (!$('#app').hidden) showAuth('Ta session a expiré, reconnecte-toi.'); });
+  if (user) enter(); else showAuth();
+})();
