@@ -1,7 +1,7 @@
 /* Scènes 3D : les avatars de chacun et la rose faite de « je t'aime ».
    Three.js est servi depuis js/three (pas de CDN, pas d'étape de build). */
 import * as THREE from 'three';
-import { RoomEnvironment } from './three/RoomEnvironment.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 const RM = matchMedia('(prefers-reduced-motion: reduce)');
 const damp = (a, b, l, dt) => a + (b - a) * (1 - Math.exp(-l * dt));
@@ -114,10 +114,10 @@ export function makeAvatar(c) {
   g.userData = { head, eyes, arms, body, jump: 0, jv: 0, wave: 0 };
   return g;
 }
-function disposeAvatar(g) {
+export function disposeAvatar(g) {
   g.traverse((o) => { if (o.isMesh) o.material.dispose(); });
 }
-function animateAvatar(a, t, dt, look, phase) {
+export function animateAvatar(a, t, dt, look, phase) {
   const u = a.userData;
   if (u.jump > 0 || u.jv) { u.jv -= 9.8 * dt; u.jump += u.jv * dt; if (u.jump <= 0) { u.jump = 0; u.jv = 0; } }
   u.body.position.y = Math.sin(t * 2 + phase) * 0.025 + u.jump;

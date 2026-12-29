@@ -10,10 +10,10 @@
 <link rel="apple-touch-icon" href="img/icon-180.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700;800&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&family=Caveat:wght@500;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Tinos:ital,wght@0,400;0,700;1,400;1,700&family=Caveat:wght@500;700&display=swap">
 <link rel="stylesheet" href="css/app.css">
 <link rel="modulepreload" href="js/three/three.module.min.js">
-<script type="importmap">{ "imports": { "three": "./js/three/three.module.min.js" } }</script>
+<script type="importmap">{ "imports": { "three": "./js/three/three.module.min.js", "three/addons/": "./js/three/addons/" } }</script>
 </head>
 <body>
 <div id="boot" class="boot" aria-live="polite"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7.5-4.6-9.6-9.2C.9 8.4 3 4.5 6.6 4.5c2.1 0 3.6 1.2 4.4 2.6.8-1.4 2.3-2.6 4.4-2.6 3.6 0 5.7 3.9 4.2 7.3C19.5 16.4 12 21 12 21z"/></svg></div>
@@ -61,6 +61,8 @@
   <header class="top">
     <a class="logo" href="#/"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7.5-4.6-9.6-9.2C.9 8.4 3 4.5 6.6 4.5c2.1 0 3.6 1.2 4.4 2.6.8-1.4 2.3-2.6 4.4-2.6 3.6 0 5.7 3.9 4.2 7.3C19.5 16.4 12 21 12 21z"/></svg>Moi <b>aimer</b> Toi</a>
     <nav class="nav" aria-label="Sections" id="nav"></nav>
+    <div class="bellwrap"><button class="bell" id="bellBtn" aria-label="Notifications" aria-expanded="false" aria-controls="bellPanel"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 20a2 2 0 0 0 4 0"/></svg><span class="badge" id="bellN" hidden></span></button>
+    <div class="bellpanel" id="bellPanel" hidden></div></div>
     <button class="me" id="meBtn" aria-label="Réglages"><span class="me-dot"></span><span id="meName"></span></button>
   </header>
   <main id="view" tabindex="-1"></main>

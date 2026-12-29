@@ -126,7 +126,7 @@
       onSignedOut(cb) { sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_OUT') cb(); }); },
 
       async me() {
-        const users = check(await sb.from('profiles').select('id, display_name, nickname, first_name, color, approved, avatar, birthdate').order('created_at'));
+        const users = check(await sb.from('profiles').select('id, display_name, nickname, first_name, color, approved, avatar, birthdate, place, lat, lng').order('created_at'));
         const me = users.find((u) => u.id === uid);
         if (!me || !me.approved) throw Object.assign(new Error("Ce compte n'a pas accès à ce site."), { code: 'not_member' });
         const settings = {};
@@ -143,25 +143,60 @@
 
       memories: {
         async list() {
-          return withUrls(check(await sb.from('memories').select('*').order('happened_on', { ascending: false, nullsFirst: false }).order('id', { ascending: false })), 'photo', 'photo_url');
+          const rows = check(await sb.from('memories').select('*').order('happened_on', { ascending: false, nullsFirst: false }).order('id', { ascending: false }));
+          const all = rows.map((m) => [...(m.photos || []), ...(m.photo && !(m.photos || []).includes(m.photo) ? [m.photo] : [])]);
+          const get = await sign(all.flat());
+          return rows.map((m, i) => ({ ...m, photos: all[i], photo_urls: all[i].map(get) }));
         },
-        async create(fields, file) {
-          const photo = file ? await upload(file) : null;
-          const row = check(await sb.from('memories').insert({ ...fields, photo }).select().single());
-          return (await withUrls([row], 'photo', 'photo_url'))[0];
-        },
-        async update(m, fields, file, removePhoto) {
-          const patch = { ...fields };
-          if (file) patch.photo = await upload(file);
-          else if (removePhoto) patch.photo = null;
-          const row = check(await sb.from('memories').update(patch).eq('id', m.id).select().single());
-          if ((file || removePhoto) && m.photo) removeFile(m.photo);
-          return (await withUrls([row], 'photo', 'photo_url'))[0];
+        async save(m, fields, keep, files) {
+          const added = [];
+          for (const f of files || []) added.push(await upload(f));
+          const photos = [...(keep || []), ...added];
+          const patch = { ...fields, photos, photo: null };
+          const row = m ? check(await sb.from('memories').update(patch).eq('id', m.id).select().single())
+            : check(await sb.from('memories').insert(patch).select().single());
+          if (m) (m.photos || []).filter((x) => !photos.includes(x)).forEach(removeFile);
+          return row;
         },
         async remove(m) {
           check(await sb.from('memories').delete().eq('id', m.id));
-          removeFile(m.photo);
+          (m.photos || []).forEach(removeFile);
         },
+      },
+      album: {
+        async list() {
+          const rows = check(await sb.from('album_photos').select('*').order('taken_on', { ascending: false, nullsFirst: false }).order('id', { ascending: false }));
+          return withUrls(rows, 'path', 'url');
+        },
+        async add(files, meta, onStep) {
+          const out = [];
+          for (const f of files) {
+            const path = await upload(f, 2200);
+            out.push(check(await sb.from('album_photos').insert({ ...meta, path }).select().single()));
+            onStep && onStep(out.length);
+          }
+          return out;
+        },
+        async update(p, fields) { check(await sb.from('album_photos').update(fields).eq('id', p.id)); },
+        async remove(p) { check(await sb.from('album_photos').delete().eq('id', p.id)); removeFile(p.path); },
+      },
+      async uploadMany(files) { const out = []; for (const f of files) out.push(await upload(f, 2200)); return out; },
+      async signMany(paths) { const get = await sign(paths || []); return (paths || []).map(get); },
+      messages: {
+        async list() { return check(await sb.from('messages').select('*').order('id', { ascending: false }).limit(300)).reverse(); },
+        async send(body) { return check(await sb.from('messages').insert({ body }).select().single()); },
+        async markRead() { await sb.from('messages').update({ read_at: new Date().toISOString() }).is('read_at', null).neq('from_id', uid); },
+      },
+      notifs: {
+        async list() { return check(await sb.from('notifications').select('*').order('id', { ascending: false }).limit(40)); },
+        async markAllRead() { await sb.from('notifications').update({ read_at: new Date().toISOString() }).is('read_at', null); },
+      },
+      live(onEvent) {
+        const ch = sb.channel('hub-' + uid)
+          .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, (p) => onEvent('message', p.new))
+          .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'notifications', filter: 'user_id=eq.' + uid }, (p) => onEvent('notif', p.new))
+          .subscribe();
+        return () => sb.removeChannel(ch);
       },
 
       async pinPreview(url) {
@@ -232,7 +267,7 @@
           const now = Date.now();
           const mark = (l) => ({ ...l, mine: l.from_id === uid, is_open: !l.unlock_at || new Date(l.unlock_at).getTime() <= now });
           return {
-            received: [...visible.filter((l) => l.to_id === uid).map(mark), ...sealed.map((l) => ({ ...mark(l), body: null, is_open: false }))],
+            received: [...visible.filter((l) => l.to_id === uid).map(mark), ...sealed.map((l) => ({ ...mark(l), body: null, photos: [], is_open: false }))],
             sent: visible.filter((l) => l.from_id === uid).map(mark),
           };
         },
@@ -241,8 +276,9 @@
         async open(l) {
           check(await sb.rpc('open_letter', { letter_id: l.id }));
           const row = check(await sb.from('letters').select('*').eq('id', l.id).maybeSingle());
-          if (!row) throw new Error('Pas encore… patience 💌');
-          return { ...row, is_open: true, mine: false };
+          if (!row) throw new Error('Pas encore… patience');
+          const get = await sign(row.photos || []);
+          return { ...row, photo_urls: (row.photos || []).map(get), is_open: true, mine: false };
         },
         async remove(l) { check(await sb.from('letters').delete().eq('id', l.id)); },
       },
@@ -340,22 +376,36 @@
       memories: {
         async list() {
           const l = [...st.memories].sort((a, b) => (b.happened_on || '').localeCompare(a.happened_on || '') || b.id - a.id);
-          return wait(l.map((m) => ({ ...m, photo_url: url(m.photo) })));
+          return wait(l.map((m) => ({ ...m, photos: m.photos || [], photo_urls: (m.photos || []).map(url) })));
         },
-        async create(fields, file) {
-          const m = { id: nextId(), ...fields, photo: file ? await store(file) : null, author_id: uid(), created_at: now() };
-          st.memories.push(m); save();
-          return wait({ ...m, photo_url: url(m.photo) });
-        },
-        async update(m, fields, file, removePhoto) {
-          const row = st.memories.find((x) => x.id === m.id);
-          Object.assign(row, fields);
-          if (file) row.photo = await store(file); else if (removePhoto) row.photo = null;
-          save();
-          return wait({ ...row, photo_url: url(row.photo) });
+        async save(m, fields, keep, files) {
+          const added = []; for (const f of files || []) added.push(await store(f));
+          const photos = [...(keep || []), ...added];
+          if (m) Object.assign(st.memories.find((x) => x.id === m.id), fields, { photos });
+          else st.memories.push({ id: nextId(), ...fields, photos, author_id: uid(), created_at: now() });
+          save(); return wait();
         },
         async remove(m) { st.memories = st.memories.filter((x) => x.id !== m.id); save(); return wait(); },
       },
+      album: {
+        async list() { return wait([...(st.album || [])].reverse().map((p) => ({ ...p, url: url(p.path) }))); },
+        async add(files, meta, onStep) {
+          st.album = st.album || []; let n = 0;
+          for (const f of files) { st.album.push({ id: nextId(), ...meta, path: await store(f, 1600), author_id: uid(), created_at: now() }); onStep && onStep(++n); }
+          save(); return wait();
+        },
+        async update(p, fields) { Object.assign(st.album.find((x) => x.id === p.id), fields); save(); return wait(); },
+        async remove(p) { st.album = st.album.filter((x) => x.id !== p.id); save(); return wait(); },
+      },
+      async uploadMany(files) { const out = []; for (const f of files) out.push(await store(f, 1600)); save(); return out; },
+      async signMany(paths) { return (paths || []).map(url); },
+      messages: {
+        async list() { return wait(st.messages || []); },
+        async send(body) { st.messages = st.messages || []; const m = { id: nextId(), from_id: uid(), body, read_at: null, created_at: now() }; st.messages.push(m); save(); return wait(m); },
+        async markRead() { (st.messages || []).forEach((m) => { if (m.from_id !== uid()) m.read_at = m.read_at || now(); }); save(); return wait(); },
+      },
+      notifs: { async list() { return wait([]); }, async markAllRead() { return wait(); } },
+      live() { return () => {}; },
 
       boards: {
         async list() {
@@ -413,7 +463,7 @@
           const t = Date.now();
           const mark = (l) => ({ ...l, mine: l.from_id === uid(), is_open: !l.unlock_at || new Date(l.unlock_at).getTime() <= t });
           return wait({
-            received: st.letters.filter((l) => l.to_id === uid()).map(mark).map((l) => (l.is_open ? l : { ...l, body: null })),
+            received: st.letters.filter((l) => l.to_id === uid()).map(mark).map((l) => (l.is_open ? l : { ...l, body: null, photos: [], title: l.kind === 'surprise' ? 'Une surprise' : l.title })),
             sent: st.letters.filter((l) => l.from_id === uid()).map(mark).reverse(),
           });
         },
@@ -423,7 +473,7 @@
           const r = st.letters.find((x) => x.id === l.id);
           if (r.unlock_at && new Date(r.unlock_at).getTime() > Date.now()) throw new Error('Pas encore… patience 💌');
           r.opened_at = r.opened_at || now(); save();
-          return wait({ ...r, is_open: true, mine: false });
+          return wait({ ...r, photo_urls: (r.photos || []).map(url), is_open: true, mine: false });
         },
         async remove(l) { st.letters = st.letters.filter((x) => x.id !== l.id); save(); return wait(); },
       },
