@@ -49,4 +49,4 @@ jobs:
 
       - name: Appliquer les migrations
         if: steps.secrets.outputs.ok == 'true' && github.event_name != 'pull_request'
-        run: printf 'y\n' | supabase db push --remote="$PROJECT_REF" -p "$SUPABASE_DB_PASSWORD" --include-all
+        run: supabase db push --remote="$PROJECT_REF" -p "$SUPABASE_DB_PASSWORD" --include-all --yes
