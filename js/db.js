@@ -95,15 +95,18 @@
       async signUp(f) {
         const { data: free } = await sb.rpc('nickname_available', { nick: f.nickname });
         if (free === false) throw new Error('Ce surnom est déjà pris, choisis-en un autre ♥');
+        const { data: okInvite } = await sb.rpc('invite_valid', { code: f.invite || '' });
+        if (okInvite === false) throw new Error('Ce code d’invitation n’est pas le bon. Utilise le lien qu’on t’a envoyé ♥');
         const { data, error } = await sb.auth.signUp({
           email: f.email.trim(), password: f.password,
-          options: { data: { first_name: f.first_name, last_name: f.last_name, nickname: f.nickname, color: f.color },
+          options: { data: { first_name: f.first_name, last_name: f.last_name, nickname: f.nickname, color: f.color, invite: f.invite || '', birthdate: f.birthdate || '' },
             emailRedirectTo: location.origin + location.pathname },
         });
         if (error) {
           if (/already/i.test(error.message)) throw new Error('Un compte existe déjà avec cet e-mail');
           if (/password/i.test(error.message)) throw new Error('Mot de passe trop faible : 6 caractères minimum');
-          if (/surnom/i.test(error.message) || /Database error/i.test(error.message)) throw new Error('Ce surnom est déjà pris, choisis-en un autre ♥');
+          if (/surnom/i.test(error.message)) throw new Error('Ce surnom est déjà pris, choisis-en un autre ♥');
+          if (/invitation/i.test(error.message) || /Database error/i.test(error.message)) throw new Error('Inscription refusée : vérifie ton code d’invitation et ton surnom');
           throw new Error(error.message);
         }
         if (!data.session) return { needsConfirm: true };
@@ -123,7 +126,7 @@
       onSignedOut(cb) { sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_OUT') cb(); }); },
 
       async me() {
-        const users = check(await sb.from('profiles').select('id, display_name, nickname, first_name, color, approved').order('created_at'));
+        const users = check(await sb.from('profiles').select('id, display_name, nickname, first_name, color, approved, avatar, birthdate, place, lat, lng').order('created_at'));
         const me = users.find((u) => u.id === uid);
         if (!me || !me.approved) throw Object.assign(new Error("Ce compte n'a pas accès à ce site."), { code: 'not_member' });
         const settings = {};
@@ -140,27 +143,67 @@
 
       memories: {
         async list() {
-          return withUrls(check(await sb.from('memories').select('*').order('happened_on', { ascending: false, nullsFirst: false }).order('id', { ascending: false })), 'photo', 'photo_url');
+          const rows = check(await sb.from('memories').select('*').order('happened_on', { ascending: false, nullsFirst: false }).order('id', { ascending: false }));
+          const all = rows.map((m) => [...(m.photos || []), ...(m.photo && !(m.photos || []).includes(m.photo) ? [m.photo] : [])]);
+          const get = await sign(all.flat());
+          return rows.map((m, i) => ({ ...m, photos: all[i], photo_urls: all[i].map(get) }));
         },
-        async create(fields, file) {
-          const photo = file ? await upload(file) : null;
-          const row = check(await sb.from('memories').insert({ ...fields, photo }).select().single());
-          return (await withUrls([row], 'photo', 'photo_url'))[0];
-        },
-        async update(m, fields, file, removePhoto) {
-          const patch = { ...fields };
-          if (file) patch.photo = await upload(file);
-          else if (removePhoto) patch.photo = null;
-          const row = check(await sb.from('memories').update(patch).eq('id', m.id).select().single());
-          if ((file || removePhoto) && m.photo) removeFile(m.photo);
-          return (await withUrls([row], 'photo', 'photo_url'))[0];
+        async save(m, fields, keep, files) {
+          const added = [];
+          for (const f of files || []) added.push(await upload(f));
+          const photos = [...(keep || []), ...added];
+          const patch = { ...fields, photos, photo: null };
+          const row = m ? check(await sb.from('memories').update(patch).eq('id', m.id).select().single())
+            : check(await sb.from('memories').insert(patch).select().single());
+          if (m) (m.photos || []).filter((x) => !photos.includes(x)).forEach(removeFile);
+          return row;
         },
         async remove(m) {
           check(await sb.from('memories').delete().eq('id', m.id));
-          removeFile(m.photo);
+          (m.photos || []).forEach(removeFile);
         },
       },
+      album: {
+        async list() {
+          const rows = check(await sb.from('album_photos').select('*').order('taken_on', { ascending: false, nullsFirst: false }).order('id', { ascending: false }));
+          return withUrls(rows, 'path', 'url');
+        },
+        async add(files, meta, onStep) {
+          const out = [];
+          for (const f of files) {
+            const path = await upload(f, 2200);
+            out.push(check(await sb.from('album_photos').insert({ ...meta, path }).select().single()));
+            onStep && onStep(out.length);
+          }
+          return out;
+        },
+        async update(p, fields) { check(await sb.from('album_photos').update(fields).eq('id', p.id)); },
+        async remove(p) { check(await sb.from('album_photos').delete().eq('id', p.id)); removeFile(p.path); },
+      },
+      async uploadMany(files) { const out = []; for (const f of files) out.push(await upload(f, 2200)); return out; },
+      async signMany(paths) { const get = await sign(paths || []); return (paths || []).map(get); },
+      messages: {
+        async list() { return check(await sb.from('messages').select('*').order('id', { ascending: false }).limit(300)).reverse(); },
+        async send(body) { return check(await sb.from('messages').insert({ body }).select().single()); },
+        async markRead() { await sb.from('messages').update({ read_at: new Date().toISOString() }).is('read_at', null).neq('from_id', uid); },
+      },
+      notifs: {
+        async list() { return check(await sb.from('notifications').select('*').order('id', { ascending: false }).limit(40)); },
+        async markAllRead() { await sb.from('notifications').update({ read_at: new Date().toISOString() }).is('read_at', null); },
+      },
+      live(onEvent) {
+        const ch = sb.channel('hub-' + uid)
+          .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, (p) => onEvent('message', p.new))
+          .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'notifications', filter: 'user_id=eq.' + uid }, (p) => onEvent('notif', p.new))
+          .subscribe();
+        return () => sb.removeChannel(ch);
+      },
 
+      async pinPreview(url) {
+        const { data, error } = await sb.functions.invoke('pin-preview', { body: { url } });
+        if (error || !data || data.error) throw new Error((data && data.error) || 'Impossible de lire cette épingle pour le moment');
+        return data;
+      },
       boards: {
         async list() {
           const boards = check(await sb.from('boards').select('*').order('id'));
@@ -224,7 +267,7 @@
           const now = Date.now();
           const mark = (l) => ({ ...l, mine: l.from_id === uid, is_open: !l.unlock_at || new Date(l.unlock_at).getTime() <= now });
           return {
-            received: [...visible.filter((l) => l.to_id === uid).map(mark), ...sealed.map((l) => ({ ...mark(l), body: null, is_open: false }))],
+            received: [...visible.filter((l) => l.to_id === uid).map(mark), ...sealed.map((l) => ({ ...mark(l), body: null, photos: [], is_open: false }))],
             sent: visible.filter((l) => l.from_id === uid).map(mark),
           };
         },
@@ -233,8 +276,9 @@
         async open(l) {
           check(await sb.rpc('open_letter', { letter_id: l.id }));
           const row = check(await sb.from('letters').select('*').eq('id', l.id).maybeSingle());
-          if (!row) throw new Error('Pas encore… patience 💌');
-          return { ...row, is_open: true, mine: false };
+          if (!row) throw new Error('Pas encore… patience');
+          const get = await sign(row.photos || []);
+          return { ...row, photo_urls: (row.photos || []).map(get), is_open: true, mine: false };
         },
         async remove(l) { check(await sb.from('letters').delete().eq('id', l.id)); },
       },
@@ -245,20 +289,28 @@
   // Même interface, données gardées dans ce navigateur. Sert à essayer le site
   // avant d'avoir branché Supabase. Deux comptes : lui@demo / elle@demo (mot de passe : demo).
   function demoBackend() {
-    const KEY = 'mat-demo-v1';
+    const KEY = 'mat-demo-v2';
     const fresh = () => ({
       seq: 100,
       session: null,
       users: [
-        { id: 'u-lui', email: 'lui@demo', nickname: 'Lui', display_name: 'Lui', color: '#5b8def', approved: true },
-        { id: 'u-elle', email: 'elle@demo', nickname: 'Elle', display_name: 'Elle', color: '#e85d75', approved: true },
+        { id: 'u-lui', email: 'lui@demo', nickname: 'Lui', display_name: 'Lui', color: '#5b8def', approved: true, birthdate: '2001-06-15', avatar: null },
+        { id: 'u-elle', email: 'elle@demo', nickname: 'Elle', display_name: 'Elle', color: '#e85d75', approved: true, birthdate: '2002-01-01', avatar: null },
       ],
       settings: {
         start_date: '2023-11-10', birthday: '01-01', home_title: 'Joyeux anniversaire, mon amour',
         home_message: "Ce site, c'est notre petit coin à nous. Un endroit pour garder nos souvenirs, rêver à ce qui nous attend et se dire, tous les jours, à quel point on s'aime.",
-        story: '',
+        story: '', invite_code: 'DEMO2026',
       },
-      memories: [], notes: [], plans: [], letters: [], items: [],
+      memories: [], notes: [], plans: [], letters: [],
+      items: [
+        { id: 11, board_id: 1, kind: 'carnet', content: 'Un dîner fait maison par mois.\nPlus de photos de nous.\nZéro téléphone au lit.', data: { title: 'Nos promesses' }, x: 330, y: 40, w: 300, rot: 1.5, z: 2 },
+        { id: 12, board_id: 1, kind: 'goals', content: 'Nos objectifs', data: { items: [['Économiser pour un voyage', true], ['Apprendre une danse', false], ['Un pique-nique au printemps', false]] }, x: 900, y: 60, w: 260, rot: -1.5, z: 3 },
+        { id: 13, board_id: 1, kind: 'note', content: 'Réserver le resto pour notre anniversaire !', color: 'jaune', data: {}, x: 90, y: 420, w: 200, rot: -4, z: 4 },
+        { id: 14, board_id: 1, kind: 'sticker', content: 'heart', data: {}, x: 700, y: 480, w: 90, rot: -10, z: 5 },
+        { id: 15, board_id: 1, kind: 'pin', content: 'Idée déco', data: { grad: 5 }, x: 680, y: 50, w: 190, rot: 2, z: 6 },
+        { id: 16, board_id: 1, kind: 'polaroid', content: 'Nous, plus tard', data: { grad: 2 }, x: 60, y: 60, w: 210, rot: -3, z: 7 },
+      ],
       boards: [
         { id: 1, title: 'Notre vision board', owner_id: null, locked: false, background: 'rose' },
         { id: 2, title: 'Le vision board de Lui', owner_id: 'u-lui', locked: false, background: 'paper' },
@@ -299,9 +351,10 @@
       async signUp(f) {
         if (st.users.some((x) => (x.nickname || '').toLowerCase() === f.nickname.toLowerCase())) throw new Error('Ce surnom est déjà pris, choisis-en un autre ♥');
         const u = { id: 'u-' + nextId(), email: f.email.toLowerCase(), password: f.password, display_name: f.nickname, nickname: f.nickname,
-          first_name: f.first_name, last_name: f.last_name, color: f.color, approved: st.users.filter((x) => x.approved).length < 2 };
+          first_name: f.first_name, last_name: f.last_name, color: f.color, birthdate: f.birthdate || null, avatar: null, approved: st.users.filter((x) => x.approved).length < 2 };
         st.users.push(u);
         st.boards.push({ id: nextId(), title: 'Le vision board de ' + f.nickname, owner_id: u.id, locked: false, background: 'paper' });
+        if (u.approved) st.letters.forEach((l) => { if (!l.to_id && l.from_id !== u.id) l.to_id = u.id; });
         st.session = u.id; save();
         return wait({ needsConfirm: false });
       },
@@ -318,26 +371,41 @@
       },
       async saveSettings(obj) { Object.assign(st.settings, obj); save(); return wait(); },
       async saveProfile(fields) { Object.assign(st.users.find((u) => u.id === uid()), fields); save(); return wait(); },
+      async pinPreview() { return wait({ image: null, title: 'Épingle Pinterest (démo)' }); },
 
       memories: {
         async list() {
           const l = [...st.memories].sort((a, b) => (b.happened_on || '').localeCompare(a.happened_on || '') || b.id - a.id);
-          return wait(l.map((m) => ({ ...m, photo_url: url(m.photo) })));
+          return wait(l.map((m) => ({ ...m, photos: m.photos || [], photo_urls: (m.photos || []).map(url) })));
         },
-        async create(fields, file) {
-          const m = { id: nextId(), ...fields, photo: file ? await store(file) : null, author_id: uid(), created_at: now() };
-          st.memories.push(m); save();
-          return wait({ ...m, photo_url: url(m.photo) });
-        },
-        async update(m, fields, file, removePhoto) {
-          const row = st.memories.find((x) => x.id === m.id);
-          Object.assign(row, fields);
-          if (file) row.photo = await store(file); else if (removePhoto) row.photo = null;
-          save();
-          return wait({ ...row, photo_url: url(row.photo) });
+        async save(m, fields, keep, files) {
+          const added = []; for (const f of files || []) added.push(await store(f));
+          const photos = [...(keep || []), ...added];
+          if (m) Object.assign(st.memories.find((x) => x.id === m.id), fields, { photos });
+          else st.memories.push({ id: nextId(), ...fields, photos, author_id: uid(), created_at: now() });
+          save(); return wait();
         },
         async remove(m) { st.memories = st.memories.filter((x) => x.id !== m.id); save(); return wait(); },
       },
+      album: {
+        async list() { return wait([...(st.album || [])].reverse().map((p) => ({ ...p, url: url(p.path) }))); },
+        async add(files, meta, onStep) {
+          st.album = st.album || []; let n = 0;
+          for (const f of files) { st.album.push({ id: nextId(), ...meta, path: await store(f, 1600), author_id: uid(), created_at: now() }); onStep && onStep(++n); }
+          save(); return wait();
+        },
+        async update(p, fields) { Object.assign(st.album.find((x) => x.id === p.id), fields); save(); return wait(); },
+        async remove(p) { st.album = st.album.filter((x) => x.id !== p.id); save(); return wait(); },
+      },
+      async uploadMany(files) { const out = []; for (const f of files) out.push(await store(f, 1600)); save(); return out; },
+      async signMany(paths) { return (paths || []).map(url); },
+      messages: {
+        async list() { return wait(st.messages || []); },
+        async send(body) { st.messages = st.messages || []; const m = { id: nextId(), from_id: uid(), body, read_at: null, created_at: now() }; st.messages.push(m); save(); return wait(m); },
+        async markRead() { (st.messages || []).forEach((m) => { if (m.from_id !== uid()) m.read_at = m.read_at || now(); }); save(); return wait(); },
+      },
+      notifs: { async list() { return wait([]); }, async markAllRead() { return wait(); } },
+      live() { return () => {}; },
 
       boards: {
         async list() {
@@ -367,7 +435,7 @@
         },
         async addItem(boardId, data, file) {
           const z = Math.max(0, ...st.items.filter((i) => i.board_id === boardId).map((i) => i.z)) + 1;
-          const it = { id: nextId(), board_id: boardId, content: '', x: 100, y: 100, w: 240, rot: 0, color: 'rose', done: false,
+          const it = { id: nextId(), board_id: boardId, content: '', data: {}, x: 100, y: 100, w: 240, rot: 0, color: 'rose', done: false,
             ...data, image: file ? await store(file, 1400) : null, z, author_id: uid(), created_at: now() };
           st.items.push(it); save();
           return wait({ ...it, image_url: url(it.image) });
@@ -395,7 +463,7 @@
           const t = Date.now();
           const mark = (l) => ({ ...l, mine: l.from_id === uid(), is_open: !l.unlock_at || new Date(l.unlock_at).getTime() <= t });
           return wait({
-            received: st.letters.filter((l) => l.to_id === uid()).map(mark).map((l) => (l.is_open ? l : { ...l, body: null })),
+            received: st.letters.filter((l) => l.to_id === uid()).map(mark).map((l) => (l.is_open ? l : { ...l, body: null, photos: [], title: l.kind === 'surprise' ? 'Une surprise' : l.title })),
             sent: st.letters.filter((l) => l.from_id === uid()).map(mark).reverse(),
           });
         },
@@ -405,7 +473,7 @@
           const r = st.letters.find((x) => x.id === l.id);
           if (r.unlock_at && new Date(r.unlock_at).getTime() > Date.now()) throw new Error('Pas encore… patience 💌');
           r.opened_at = r.opened_at || now(); save();
-          return wait({ ...r, is_open: true, mine: false });
+          return wait({ ...r, photo_urls: (r.photos || []).map(url), is_open: true, mine: false });
         },
         async remove(l) { st.letters = st.letters.filter((x) => x.id !== l.id); save(); return wait(); },
       },

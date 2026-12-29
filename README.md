@@ -48,9 +48,12 @@ En local : `python3 -m http.server 8000` puis ouvrir http://localhost:8000/?demo
 | `index.html` | la page unique |
 | `css/app.css` | tout le style |
 | `js/db.js` | accès aux données (Supabase, ou démo locale) |
-| `js/app.js` | navigation et pages |
-| `js/rose.js` | la rose « je t'aime » |
-| `js/board.js` | l'éditeur de vision board |
+| `js/main.js` | navigation, pages, mots doux et notifications, album, souvenirs, vision boards, lettres et surprise, fête du 1er janvier |
+| `js/rose3d.js` | l'écrin de l'accueil : la rose entièrement faite de « je t'aime » (pétales, tige, feuilles), rendu ciné |
+| `js/scene.js` | les avatars 3D personnalisables (studio) |
+| `js/geo.js` | le globe de la distance entre vos deux villes |
+| `js/three/` | Three.js r170, copié dans le site (pas de CDN, pas de build) |
+| `supabase/functions/pin-preview` | lit l'image d'une épingle Pinterest pour le vision board |
 | `supabase/migrations/` | tables, règles de sécurité, stockage des photos (appliqués automatiquement) |
 | `.github/workflows/supabase.yml` | applique les migrations à la base |
 | `js/vendor/supabase.js` | librairie Supabase (v2.121.0), copiée pour ne dépendre d'aucun CDN |

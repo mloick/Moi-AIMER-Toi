@@ -9,9 +9,9 @@ name: Base Supabase
 on:
   push:
     branches: [main]
-    paths: ['supabase/migrations/**', '.github/workflows/supabase.yml']
+    paths: ['supabase/migrations/**', 'supabase/functions/**', '.github/workflows/supabase.yml']
   pull_request:
-    paths: ['supabase/migrations/**', '.github/workflows/supabase.yml']
+    paths: ['supabase/migrations/**', 'supabase/functions/**', '.github/workflows/supabase.yml']
   workflow_dispatch:
 
 concurrency:
@@ -50,3 +50,7 @@ jobs:
       - name: Appliquer les migrations
         if: steps.secrets.outputs.ok == 'true' && github.event_name != 'pull_request'
         run: supabase db push --remote="$PROJECT_REF" -p "$SUPABASE_DB_PASSWORD" --include-all --yes
+
+      - name: Déployer les fonctions (aperçu des épingles Pinterest)
+        if: steps.secrets.outputs.ok == 'true' && github.event_name != 'pull_request'
+        run: supabase functions deploy pin-preview --project-ref "$PROJECT_REF" --use-api
