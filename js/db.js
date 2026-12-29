@@ -1,0 +1,370 @@
+/* Couche de données : Supabase en vrai, ou une démo locale (localStorage)
+   tant que le projet Supabase n'est pas configuré. Les deux exposent
+   exactement les mêmes fonctions, utilisées par le reste du site. */
+(function () {
+  'use strict';
+
+  // ------------------------------------------------------------ photos
+  // Réduit et redresse la photo dans le navigateur avant l'envoi (plus rapide, moins lourd).
+  async function compressImage(file, maxSide = 1800) {
+    if (!file) return null;
+    if (file.type === 'image/gif') return file;
+    try {
+      const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
+      const ratio = Math.min(1, maxSide / Math.max(bmp.width, bmp.height));
+      const c = document.createElement('canvas');
+      c.width = Math.round(bmp.width * ratio);
+      c.height = Math.round(bmp.height * ratio);
+      c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+      const keepPng = file.type === 'image/png' && file.size < 1.5e6;
+      const blob = await new Promise((res) => c.toBlob(res, keepPng ? 'image/png' : 'image/jpeg', 0.86));
+      if (blob) return blob;
+    } catch (e) { /* format non décodable par le navigateur : on envoie tel quel */ }
+    if (!/^image\/(jpeg|png|webp|gif)$/.test(file.type)) {
+      throw new Error("Ce format de photo n'est pas pris en charge. Essaie en JPEG ou PNG.");
+    }
+    return file;
+  }
+
+  const rand = () => (crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2) + Date.now().toString(36));
+
+  // ================================================================ SUPABASE
+  function supabaseBackend(cfg) {
+    const sb = window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY, {
+      auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },
+    });
+    let uid = null;
+
+    function check({ data, error }) {
+      if (error) {
+        const msg = /JWT|not authenticated|401/i.test(error.message || '') ? 'Ta session a expiré, reconnecte-toi.' : (error.message || 'Erreur');
+        const err = new Error(msg);
+        err.code = error.code;
+        throw err;
+      }
+      return data;
+    }
+
+    async function upload(file, maxSide) {
+      const blob = await compressImage(file, maxSide);
+      const ext = blob.type === 'image/png' ? 'png' : blob.type === 'image/gif' ? 'gif' : blob.type === 'image/webp' ? 'webp' : 'jpg';
+      const path = `${uid}/${rand()}.${ext}`;
+      check(await sb.storage.from('media').upload(path, blob, { contentType: blob.type || 'image/jpeg', cacheControl: '31536000' }));
+      return path;
+    }
+    async function removeFile(path) {
+      if (path) await sb.storage.from('media').remove([path]);
+    }
+    const urlCache = new Map();
+    async function sign(paths) {
+      const need = [...new Set(paths.filter((p) => p && !urlCache.has(p)))];
+      if (need.length) {
+        const { data } = await sb.storage.from('media').createSignedUrls(need, 60 * 60 * 6);
+        (data || []).forEach((d) => { if (d.signedUrl) urlCache.set(d.path, d.signedUrl); });
+      }
+      return (p) => (p ? urlCache.get(p) || '' : '');
+    }
+    async function withUrls(list, field, out) {
+      const get = await sign(list.map((x) => x[field]));
+      list.forEach((x) => { x[out] = get(x[field]); });
+      return list;
+    }
+
+    return {
+      demo: false,
+      async session() {
+        const { data } = await sb.auth.getSession();
+        uid = data.session ? data.session.user.id : null;
+        return data.session ? data.session.user : null;
+      },
+      async signIn(email, password) {
+        const { data, error } = await sb.auth.signInWithPassword({ email: email.trim(), password });
+        if (error) throw new Error(/invalid/i.test(error.message) ? 'E-mail ou mot de passe incorrect' : error.message);
+        uid = data.user.id;
+        return data.user;
+      },
+      async signOut() { await sb.auth.signOut(); uid = null; },
+      async updatePassword(pw) { check(await sb.auth.updateUser({ password: pw })); },
+      onSignedOut(cb) { sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_OUT') cb(); }); },
+
+      async me() {
+        const users = check(await sb.from('profiles').select('id, display_name, color, approved').order('created_at'));
+        const me = users.find((u) => u.id === uid);
+        if (!me || !me.approved) throw Object.assign(new Error("Ce compte n'a pas accès à ce site."), { code: 'not_member' });
+        const settings = {};
+        check(await sb.from('settings').select('key, value')).forEach((r) => { settings[r.key] = r.value; });
+        return { user: me, users: users.filter((u) => u.approved), settings };
+      },
+      async saveSettings(obj) {
+        const rows = Object.entries(obj).map(([key, value]) => ({ key, value: String(value) }));
+        check(await sb.from('settings').upsert(rows));
+      },
+      async saveProfile(fields) {
+        check(await sb.from('profiles').update(fields).eq('id', uid));
+      },
+
+      memories: {
+        async list() {
+          return withUrls(check(await sb.from('memories').select('*').order('happened_on', { ascending: false, nullsFirst: false }).order('id', { ascending: false })), 'photo', 'photo_url');
+        },
+        async create(fields, file) {
+          const photo = file ? await upload(file) : null;
+          const row = check(await sb.from('memories').insert({ ...fields, photo }).select().single());
+          return (await withUrls([row], 'photo', 'photo_url'))[0];
+        },
+        async update(m, fields, file, removePhoto) {
+          const patch = { ...fields };
+          if (file) patch.photo = await upload(file);
+          else if (removePhoto) patch.photo = null;
+          const row = check(await sb.from('memories').update(patch).eq('id', m.id).select().single());
+          if ((file || removePhoto) && m.photo) removeFile(m.photo);
+          return (await withUrls([row], 'photo', 'photo_url'))[0];
+        },
+        async remove(m) {
+          check(await sb.from('memories').delete().eq('id', m.id));
+          removeFile(m.photo);
+        },
+      },
+
+      boards: {
+        async list() {
+          const boards = check(await sb.from('boards').select('*').order('id'));
+          const items = check(await sb.from('board_items').select('board_id, image, z').order('z', { ascending: false }));
+          const get = await sign(items.map((i) => i.image));
+          return boards.map((b) => {
+            const mine = b.owner_id === uid;
+            const canView = b.owner_id == null || mine || !b.locked;
+            const its = items.filter((i) => i.board_id === b.id);
+            return { ...b, mine, can_view: canView, can_edit: b.owner_id == null || mine,
+              count: canView ? its.length : null,
+              preview: canView ? its.filter((i) => i.image).slice(0, 4).map((i) => get(i.image)) : [] };
+          }).sort((a, b) => (a.owner_id == null ? -1 : b.owner_id == null ? 1 : a.mine ? -1 : b.mine ? 1 : 0));
+        },
+        async get(id) {
+          const b = check(await sb.from('boards').select('*').eq('id', id).maybeSingle());
+          if (!b) throw new Error('Tableau introuvable');
+          const mine = b.owner_id === uid;
+          if (b.locked && !mine && b.owner_id != null) throw Object.assign(new Error('Verrouillé'), { locked: true, board: b });
+          const items = check(await sb.from('board_items').select('*').eq('board_id', id).order('z').order('id'));
+          await withUrls(items, 'image', 'image_url');
+          return { board: { ...b, mine, can_edit: b.owner_id == null || mine }, items };
+        },
+        async update(id, fields) {
+          return check(await sb.from('boards').update(fields).eq('id', id).select().single());
+        },
+        async addItem(boardId, data, file) {
+          const image = file ? await upload(file, 1400) : null;
+          const { data: top } = await sb.from('board_items').select('z').eq('board_id', boardId).order('z', { ascending: false }).limit(1);
+          const z = ((top && top[0] && top[0].z) || 0) + 1;
+          const row = check(await sb.from('board_items').insert({ ...data, board_id: boardId, image, z }).select().single());
+          return (await withUrls([row], 'image', 'image_url'))[0];
+        },
+        async updateItem(id, fields) {
+          check(await sb.from('board_items').update(fields).eq('id', id));
+        },
+        async deleteItem(item) {
+          check(await sb.from('board_items').delete().eq('id', item.id));
+          removeFile(item.image);
+        },
+      },
+
+      notes: {
+        async list() { return check(await sb.from('notes').select('*').order('id', { ascending: false })); },
+        async create(fields) { return check(await sb.from('notes').insert(fields).select().single()); },
+        async heart(n) { return check(await sb.rpc('heart_note', { note_id: n.id })); },
+        async remove(n) { check(await sb.from('notes').delete().eq('id', n.id)); },
+      },
+
+      plans: {
+        async list() { return check(await sb.from('plans').select('*').order('done').order('created_at')); },
+        async create(fields) { return check(await sb.from('plans').insert(fields).select().single()); },
+        async update(p, fields) { return check(await sb.from('plans').update(fields).eq('id', p.id).select().single()); },
+        async remove(p) { check(await sb.from('plans').delete().eq('id', p.id)); },
+      },
+
+      letters: {
+        async list() {
+          const visible = check(await sb.from('letters').select('*').order('created_at', { ascending: false }));
+          const sealed = check(await sb.rpc('sealed_letters'));
+          const now = Date.now();
+          const mark = (l) => ({ ...l, mine: l.from_id === uid, is_open: !l.unlock_at || new Date(l.unlock_at).getTime() <= now });
+          return {
+            received: [...visible.filter((l) => l.to_id === uid).map(mark), ...sealed.map((l) => ({ ...mark(l), body: null, is_open: false }))],
+            sent: visible.filter((l) => l.from_id === uid).map(mark),
+          };
+        },
+        async create(fields) { return check(await sb.from('letters').insert(fields).select().single()); },
+        async update(l, fields) { return check(await sb.from('letters').update(fields).eq('id', l.id).select().single()); },
+        async open(l) {
+          check(await sb.rpc('open_letter', { letter_id: l.id }));
+          const row = check(await sb.from('letters').select('*').eq('id', l.id).maybeSingle());
+          if (!row) throw new Error('Pas encore… patience 💌');
+          return { ...row, is_open: true, mine: false };
+        },
+        async remove(l) { check(await sb.from('letters').delete().eq('id', l.id)); },
+      },
+    };
+  }
+
+  // ================================================================ DÉMO
+  // Même interface, données gardées dans ce navigateur. Sert à essayer le site
+  // avant d'avoir branché Supabase. Deux comptes : lui@demo / elle@demo (mot de passe : demo).
+  function demoBackend() {
+    const KEY = 'mat-demo-v1';
+    const fresh = () => ({
+      seq: 100,
+      session: null,
+      users: [
+        { id: 'u-lui', email: 'lui@demo', display_name: 'Lui', color: '#5b8def', approved: true },
+        { id: 'u-elle', email: 'elle@demo', display_name: 'Elle', color: '#e85d75', approved: true },
+      ],
+      settings: {
+        start_date: '2023-11-10', birthday: '01-01', home_title: 'Joyeux anniversaire, mon amour',
+        home_message: "Ce site, c'est notre petit coin à nous. Un endroit pour garder nos souvenirs, rêver à ce qui nous attend et se dire, tous les jours, à quel point on s'aime.",
+        story: '',
+      },
+      memories: [], notes: [], plans: [], letters: [], items: [],
+      boards: [
+        { id: 1, title: 'Notre vision board', owner_id: null, locked: false, background: 'rose' },
+        { id: 2, title: 'Le vision board de Lui', owner_id: 'u-lui', locked: false, background: 'paper' },
+        { id: 3, title: "Le vision board d'Elle", owner_id: 'u-elle', locked: false, background: 'paper' },
+      ],
+      files: {},
+    });
+    let st;
+    try { st = JSON.parse(localStorage.getItem(KEY)) || fresh(); } catch (e) { st = fresh(); }
+    const save = () => {
+      try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) { /* stockage plein : on garde en mémoire */ }
+    };
+    const uid = () => st.session;
+    const now = () => new Date().toISOString();
+    const nextId = () => ++st.seq;
+    const wait = (v) => new Promise((r) => setTimeout(() => r(JSON.parse(JSON.stringify(v === undefined ? null : v))), 60));
+    async function store(file, maxSide) {
+      const blob = await compressImage(file, maxSide);
+      const url = await new Promise((res) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.readAsDataURL(blob); });
+      const key = 'f' + nextId();
+      st.files[key] = url;
+      return key;
+    }
+    const url = (k) => (k ? st.files[k] || '' : '');
+    const need = () => { if (!uid()) throw new Error('Connecte-toi d’abord'); };
+
+    return {
+      demo: true,
+      reset() { localStorage.removeItem(KEY); },
+      async session() { return uid() ? wait(st.users.find((u) => u.id === uid())) : null; },
+      async signIn(email, password) {
+        const u = st.users.find((x) => x.email === email.trim().toLowerCase());
+        if (!u || password !== 'demo') throw new Error('Démo : utilise lui@demo ou elle@demo, mot de passe « demo »');
+        st.session = u.id; save();
+        return wait(u);
+      },
+      async signOut() { st.session = null; save(); },
+      async updatePassword() { return wait(); },
+      onSignedOut() {},
+      async me() {
+        need();
+        return wait({ user: st.users.find((u) => u.id === uid()), users: st.users, settings: st.settings });
+      },
+      async saveSettings(obj) { Object.assign(st.settings, obj); save(); return wait(); },
+      async saveProfile(fields) { Object.assign(st.users.find((u) => u.id === uid()), fields); save(); return wait(); },
+
+      memories: {
+        async list() {
+          const l = [...st.memories].sort((a, b) => (b.happened_on || '').localeCompare(a.happened_on || '') || b.id - a.id);
+          return wait(l.map((m) => ({ ...m, photo_url: url(m.photo) })));
+        },
+        async create(fields, file) {
+          const m = { id: nextId(), ...fields, photo: file ? await store(file) : null, author_id: uid(), created_at: now() };
+          st.memories.push(m); save();
+          return wait({ ...m, photo_url: url(m.photo) });
+        },
+        async update(m, fields, file, removePhoto) {
+          const row = st.memories.find((x) => x.id === m.id);
+          Object.assign(row, fields);
+          if (file) row.photo = await store(file); else if (removePhoto) row.photo = null;
+          save();
+          return wait({ ...row, photo_url: url(row.photo) });
+        },
+        async remove(m) { st.memories = st.memories.filter((x) => x.id !== m.id); save(); return wait(); },
+      },
+
+      boards: {
+        async list() {
+          return wait(st.boards.map((b) => {
+            const mine = b.owner_id === uid();
+            const canView = b.owner_id == null || mine || !b.locked;
+            const its = st.items.filter((i) => i.board_id === b.id).sort((a, c) => c.z - a.z);
+            return { ...b, mine, can_view: canView, can_edit: b.owner_id == null || mine, count: canView ? its.length : null,
+              preview: canView ? its.filter((i) => i.image).slice(0, 4).map((i) => url(i.image)) : [] };
+          }).sort((a, b) => (a.owner_id == null ? -1 : b.owner_id == null ? 1 : a.mine ? -1 : b.mine ? 1 : 0)));
+        },
+        async get(id) {
+          const b = st.boards.find((x) => x.id === Number(id));
+          if (!b) throw new Error('Tableau introuvable');
+          const mine = b.owner_id === uid();
+          if (b.locked && !mine && b.owner_id != null) throw Object.assign(new Error('Verrouillé'), { locked: true, board: b });
+          const items = st.items.filter((i) => i.board_id === b.id).sort((a, c) => a.z - c.z || a.id - c.id).map((i) => ({ ...i, image_url: url(i.image) }));
+          return wait({ board: { ...b, mine, can_edit: b.owner_id == null || mine }, items });
+        },
+        async update(id, fields) {
+          const b = st.boards.find((x) => x.id === Number(id));
+          if (b.owner_id != null && b.owner_id !== uid()) throw new Error("Ce n'est pas ton tableau");
+          Object.assign(b, fields);
+          if (b.owner_id == null) b.locked = false;
+          save();
+          return wait(b);
+        },
+        async addItem(boardId, data, file) {
+          const z = Math.max(0, ...st.items.filter((i) => i.board_id === boardId).map((i) => i.z)) + 1;
+          const it = { id: nextId(), board_id: boardId, content: '', x: 100, y: 100, w: 240, rot: 0, color: 'rose', done: false,
+            ...data, image: file ? await store(file, 1400) : null, z, author_id: uid(), created_at: now() };
+          st.items.push(it); save();
+          return wait({ ...it, image_url: url(it.image) });
+        },
+        async updateItem(id, fields) { Object.assign(st.items.find((i) => i.id === id), fields); save(); return wait(); },
+        async deleteItem(item) { st.items = st.items.filter((i) => i.id !== item.id); save(); return wait(); },
+      },
+
+      notes: {
+        async list() { return wait([...st.notes].reverse()); },
+        async create(fields) { const n = { id: nextId(), hearts: 0, color: 'rose', ...fields, author_id: uid(), created_at: now() }; st.notes.push(n); save(); return wait(n); },
+        async heart(n) { const r = st.notes.find((x) => x.id === n.id); r.hearts += 1; save(); return wait(r.hearts); },
+        async remove(n) { st.notes = st.notes.filter((x) => x.id !== n.id); save(); return wait(); },
+      },
+
+      plans: {
+        async list() { return wait([...st.plans].sort((a, b) => a.done - b.done || a.id - b.id)); },
+        async create(fields) { const p = { id: nextId(), done: false, body: '', ...fields, author_id: uid(), created_at: now() }; st.plans.push(p); save(); return wait(p); },
+        async update(p, fields) { const r = st.plans.find((x) => x.id === p.id); Object.assign(r, fields); save(); return wait(r); },
+        async remove(p) { st.plans = st.plans.filter((x) => x.id !== p.id); save(); return wait(); },
+      },
+
+      letters: {
+        async list() {
+          const t = Date.now();
+          const mark = (l) => ({ ...l, mine: l.from_id === uid(), is_open: !l.unlock_at || new Date(l.unlock_at).getTime() <= t });
+          return wait({
+            received: st.letters.filter((l) => l.to_id === uid()).map(mark).map((l) => (l.is_open ? l : { ...l, body: null })),
+            sent: st.letters.filter((l) => l.from_id === uid()).map(mark).reverse(),
+          });
+        },
+        async create(fields) { const l = { id: nextId(), ...fields, from_id: uid(), opened_at: null, created_at: now() }; st.letters.push(l); save(); return wait(l); },
+        async update(l, fields) { Object.assign(st.letters.find((x) => x.id === l.id), fields); save(); return wait(); },
+        async open(l) {
+          const r = st.letters.find((x) => x.id === l.id);
+          if (r.unlock_at && new Date(r.unlock_at).getTime() > Date.now()) throw new Error('Pas encore… patience 💌');
+          r.opened_at = r.opened_at || now(); save();
+          return wait({ ...r, is_open: true, mine: false });
+        },
+        async remove(l) { st.letters = st.letters.filter((x) => x.id !== l.id); save(); return wait(); },
+      },
+    };
+  }
+
+  const cfg = window.MAT_CONFIG || {};
+  const forceDemo = /[?&]demo\b/.test(location.search);
+  const ready = cfg.SUPABASE_URL && cfg.SUPABASE_ANON_KEY && window.supabase && !forceDemo;
+  window.DB = ready ? supabaseBackend(cfg) : demoBackend();
+})();
