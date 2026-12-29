@@ -222,10 +222,30 @@ async function enter() {
 }
 function paintMe() {
   $('#meName').textContent = nick(ctx.me);
-  $('.me-dot').textContent = nick(ctx.me).slice(0, 1).toUpperCase();
+  const face = portrait(ctx.me);
+  $('.me-dot').innerHTML = face ? `<img src="${face}" alt="">` : esc(nick(ctx.me).slice(0, 1).toUpperCase());
+  paintBuddy();
   $('#nav').innerHTML = NAV.map(([h, k, l]) => `<a href="${h}" data-k="${k}">${ic(k === 'home' ? 'home' : k)}<span>${l}</span></a>`).join('');
 }
-const NAV = [['#/', 'home', 'Nous'], ['#/mots', 'chat', 'Mots'], ['#/lettres', 'mail', 'Lettres'], ['#/album', 'images', 'Album'], ['#/souvenirs', 'photo', 'Souvenirs'], ['#/vision', 'board', 'Vision']];
+const NAV = [['#/', 'home', 'Nous'], ['#/mots', 'chat', 'Mots'], ['#/lettres', 'mail', 'Lettres'], ['#/album', 'images', 'Album'], ['#/souvenirs', 'photo', 'Souvenirs'], ['#/vision', 'board', 'Vision'], ['#/avatar', 'user', 'Avatar']];
+
+/* ---------------------------------------------------------------- vos avatars, partout */
+function avOf(u) { const i = ctx.users.findIndex((x) => x.id === (u && u.id)); return S.cleanAvatar(u && u.avatar, i < 0 ? 0 : i); }
+function portrait(u) { try { return u && S ? S.avatarPortrait(avOf(u)) : ''; } catch (e) { return ''; } }
+let buddy = null, sayT = 0;
+function paintBuddy() {
+  if (!S) return;
+  if (!buddy) buddy = S.createBuddy($('#buddy'));
+  if (buddy) buddy.set([avOf(ctx.me), ...(ctx.other ? [avOf(ctx.other)] : [])]);
+}
+/* who : 0 = moi, 1 = l'autre */
+function react(who, text) {
+  buddy && buddy.react(who && ctx.other ? 1 : 0, true);
+  const bd = $('#buddy'); bd.classList.add('on'); clearTimeout(bd._t); bd._t = setTimeout(() => bd.classList.remove('on'), 3800);
+  const b = $('#buddySay'); if (!b || !text) return;
+  b.textContent = text; b.classList.remove('on'); void b.offsetWidth; b.classList.add('on');
+  clearTimeout(sayT); sayT = setTimeout(() => b.classList.remove('on'), 3200);
+}
 
 /* ---------------------------------------------------------------- routeur */
 const view = $('#view');
@@ -402,7 +422,7 @@ function pageAvatar() {
   $('#randAv', studioEl).onclick = () => { const p = (a) => a[Math.floor(Math.random() * a.length)]; cfg = Object.fromEntries(S.OPTS.map((o) => [o.k, o.sw ? p(o.sw) : p(o.ch)[0]])); paint(); studio3d && studio3d.set(cfg, true); };
   $('#saveAv', studioEl).onclick = async (e) => {
     busy(e.currentTarget, true, 'Enregistrement…');
-    try { await DB.saveProfile({ avatar: cfg }); ctx.me.avatar = cfg; const u = ctx.users.find((x) => x.id === ctx.me.id); if (u) u.avatar = cfg; studio3d && studio3d.cheer(); toast('Avatar enregistré'); } catch (x) { toast(x.message); } finally { busy(e.currentTarget, false); }
+    try { await DB.saveProfile({ avatar: cfg }); ctx.me.avatar = cfg; const u = ctx.users.find((x) => x.id === ctx.me.id); if (u) u.avatar = cfg; studio3d && studio3d.cheer(); toast('Avatar enregistré'); paintMe(); react(0, 'Nouveau look !'); } catch (x) { toast(x.message); } finally { busy(e.currentTarget, false); }
   };
 }
 
@@ -503,7 +523,7 @@ async function openBoard(id, boards, paintTabs) {
   const end = () => {
     if (!drag) return;
     const d = drag; drag = null; d.n.classList.remove('drag');
-    if (d.moved) { DB.boards.updateItem(d.it.id, { x: d.it.x, y: d.it.y, z: d.it.z }).catch((x) => toast(x.message)); return; }
+    if (d.moved) { react(0, 'Bien placé !'); DB.boards.updateItem(d.it.id, { x: d.it.x, y: d.it.y, z: d.it.z }).catch((x) => toast(x.message)); return; }
     const f = d.target.closest('[data-edit]');
     $$('.it.sel', el).forEach((x) => x.classList.remove('sel')); d.n.classList.add('sel');
     if (f) {
@@ -551,6 +571,7 @@ async function openBoard(id, boards, paintTabs) {
   const add = async (fields, file) => {
     try {
       const it = await DB.boards.addItem(id, { ...spot(fields.w), ...fields }, file);
+      react(0, 'Ajouté au board ✨');
       list.push(it); topZ = Math.max(topZ, it.z || 0); render(); $('#bempty') && $('#bempty').remove(); toast('Ajouté au board');
       const n = $(`.it[data-id="${it.id}"]`, el); n && n.animate && !RM.matches && n.animate([{ transform: `rotate(${it.rot}deg) scale(.6)`, opacity: 0 }, { transform: `rotate(${it.rot}deg) scale(1)`, opacity: 1 }], { duration: 380, easing: 'cubic-bezier(.2,.8,.2,1)' });
     } catch (x) { toast(x.message); }
@@ -670,7 +691,7 @@ function editLetter(l) {
       busy(btn, true, 'Envoi…');
       try {
         if (l) await DB.letters.update(l, fields); else await DB.letters.create({ ...fields, to_id: o ? o.id : null });
-        closeModal(); toast(l ? 'Lettre modifiée' : 'Lettre scellée'); if (location.hash.startsWith('#/lettres')) pageLetters(); else location.hash = '#/lettres';
+        closeModal(); toast(l ? 'Lettre modifiée' : 'Lettre scellée'); react(0, l ? 'Lettre modifiée ✉' : 'Lettre scellée ✉'); if (location.hash.startsWith('#/lettres')) pageLetters(); else location.hash = '#/lettres';
       } catch (x) { $('.err', f).textContent = x.message; busy(btn, false); }
     };
   });
@@ -713,7 +734,7 @@ async function startHub() {
   hubOff = DB.live((kind, row) => {
     if (kind === 'notif') {
       notifs.unshift(row); paintBell();
-      if (row.kind !== 'message' || !location.hash.startsWith('#/mots')) toast(row.title);
+      if (row.kind !== 'message' || !location.hash.startsWith('#/mots')) react(1, row.title);
       ping(row.title, row.body, row.link);
     }
     if (kind === 'message') { onMessage(row); }
@@ -729,6 +750,7 @@ function markNav() { const a = $('#nav a[data-k="chat"]'); if (a) a.dataset.badg
 function onMessage(m) {
   if (words.some((x) => x.id === m.id)) return;
   words.push(m);
+  react(m.from_id === ctx.me.id ? 0 : 1, m.from_id === ctx.me.id ? 'Envoyé ♥' : m.body.slice(0, 60));
   if (location.hash.startsWith('#/mots')) { paintWords(true); if (m.from_id !== ctx.me.id) DB.messages.markRead().catch(() => {}); }
   else if (m.from_id !== ctx.me.id) { unreadWords++; markNav(); }
 }
@@ -759,7 +781,7 @@ function paintWords(scrollSmooth) {
   c.innerHTML = words.map((m) => {
     const d = new Date(m.created_at), day = localISO(d), mine = m.from_id === ctx.me.id;
     const sep = day !== last ? `<p class="day">${day === localISO(new Date()) ? "Aujourd'hui" : fmtDay(d)}</p>` : ''; last = day;
-    return `${sep}<div class="bub ${mine ? 'me' : ''}"><p>${esc(m.body)}</p><time>${pad(d.getHours())}:${pad(d.getMinutes())}${mine && m.read_at ? ' · lu ♥' : ''}</time></div>`;
+    return `${sep}<div class="bub ${mine ? 'me' : ''}">${mine ? '' : `<img class="bface" src="${portrait(ctx.users.find((u) => u.id === m.from_id))}" alt="">`}<p>${esc(m.body)}</p><time>${pad(d.getHours())}:${pad(d.getMinutes())}${mine && m.read_at ? ' · lu ♥' : ''}</time></div>`;
   }).join('');
   c.scrollTo({ top: c.scrollHeight, behavior: scrollSmooth && !RM.matches ? 'smooth' : 'auto' });
 }
@@ -830,7 +852,7 @@ function editMemory(m) {
       const mood = (f.querySelector('input[name=mood]:checked') || {}).value || null;
       const fields = { title: f.title.value.trim(), happened_on: f.date.value || null, place: f.place.value.trim() || null, mood, body: f.body.value.trim() };
       busy(btn, true, added.length ? `Envoi de ${added.length} photo${added.length > 1 ? 's' : ''}…` : 'Envoi…');
-      try { await DB.memories.save(m, fields, keep, added); closeModal(); pageMemories(); toast('Souvenir enregistré'); }
+      try { await DB.memories.save(m, fields, keep, added); closeModal(); pageMemories(); toast('Souvenir enregistré'); react(0, 'Souvenir gardé ♥'); }
       catch (x) { $('.err', f).textContent = x.message; busy(btn, false); }
     };
   });
@@ -896,7 +918,7 @@ async function pageAlbum() {
         busy(btn, true, `Envoi 0 / ${files.length}…`);
         try {
           await DB.album.add(files, { album: f.album.value.trim() || 'Nous', caption: f.caption.value.trim(), taken_on: f.date.value || null }, (n) => { btn.textContent = `Envoi ${n} / ${files.length}…`; });
-          albumTab = f.album.value.trim() || 'Nous'; closeModal(); toast('Photos ajoutées'); pageAlbum();
+          albumTab = f.album.value.trim() || 'Nous'; closeModal(); toast('Photos ajoutées'); react(0, 'Dans l\'album !'); pageAlbum();
         } catch (x) { $('.err', f).textContent = x.message; busy(btn, false); }
       };
     });
@@ -945,7 +967,7 @@ function editSurprise(l) {
         const up = await DB.uploadMany(added);
         const fields = { kind: 'surprise', title: f.title.value.trim(), body: f.body.value, photos: [...keep, ...up], unlock_at: new Date(f.unlock.value).toISOString() };
         if (l) await DB.letters.update(l, fields); else await DB.letters.create({ ...fields, to_id: o ? o.id : null });
-        closeModal(); toast(l ? 'Surprise modifiée' : 'Surprise emballée'); if (location.hash.startsWith('#/lettres')) pageLetters(); else location.hash = '#/lettres';
+        closeModal(); toast(l ? 'Surprise modifiée' : 'Surprise emballée'); react(0, 'Chut… c\'est une surprise'); if (location.hash.startsWith('#/lettres')) pageLetters(); else location.hash = '#/lettres';
       } catch (x) { $('.err', f).textContent = x.message; busy(btn, false); }
     };
   });

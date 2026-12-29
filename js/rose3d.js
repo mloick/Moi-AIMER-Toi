@@ -12,9 +12,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
-import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { Reflector } from 'three/addons/objects/Reflector.js';
-import { makeAvatar, animateAvatar, disposeAvatar, cheer } from './scene.js';
 
 export const WORDS = [
   ["je t'aime", 'français'], ['I love you', 'anglais'], ['te quiero', 'espagnol'], ['ti amo', 'italien'], ['ich liebe dich', 'allemand'],
@@ -55,14 +53,14 @@ function wordAtlas() {
 const N_PETALS = 36;
 function petalParams(k) {
   const t = Math.pow(k / (N_PETALS - 1), 0.9);
-  return { t, w: 0.22 + 0.78 * t, h: 0.3 + 0.36 * t, R: 0.07 + 0.42 * t, curl: 0.02 + 0.42 * t * t,
-    M: new THREE.Matrix4().makeRotationY(k * 2.39996).multiply(new THREE.Matrix4().makeTranslation(0, -0.2 * t * t, 0.015 + 0.2 * t)).multiply(new THREE.Matrix4().makeRotationX(0.04 + 1.15 * Math.pow(t, 2.4))) };
+  return { t, w: 0.2 + 0.62 * t, h: 0.34 + 0.5 * t, R: 0.07 + 0.34 * t, curl: 0.02 + 0.3 * t * t, belly: 0.05 + 0.2 * t,
+    M: new THREE.Matrix4().makeRotationY(k * 2.39996).multiply(new THREE.Matrix4().makeTranslation(0, -0.2 * t * t, 0.02 + 0.2 * t)).multiply(new THREE.Matrix4().makeRotationX(-0.2 * (1 - t) * (1 - t) + 0.55 * Math.pow(t, 3))) };
 }
 const outline = (v) => (0.55 + 0.45 * Math.sin(Math.PI * v * 0.75)) * (v > 0.82 ? Math.sqrt(Math.max(0, 1 - ((v - 0.82) / 0.18) ** 2)) : 1);
 function petalPoint(p, u, v, out) {
   const x = u * p.w, y = v * p.h, a = x / p.R;
   let px = p.R * Math.sin(a), pz = -(p.R - p.R * Math.cos(a));
-  pz += p.curl * v * v * v; px *= 1 - 0.25 * (1 - v) * (1 - v);
+  pz += p.curl * v * v * v + p.belly * Math.sin(Math.PI * Math.min(v, 1) * 0.8) * (1 - 0.6 * v); px *= 1 - 0.25 * (1 - v) * (1 - v);
   return out.set(px, y, pz).applyMatrix4(p.M);
 }
 function leafPoint(L, u, v, out) {
@@ -73,35 +71,8 @@ function leafPoint(L, u, v, out) {
   return out.set(ax, ay - L.fold * xw * xw * 4, xw).applyMatrix4(L.M);
 }
 
-/* le corps translucide de chaque pétale / feuille, sous les mots */
-function surfaceGeometry(fn, nu, nv, clampU) {
-  const pos = [], idx = [], uvs = [], P = new THREE.Vector3();
-  for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) {
-    const v = j / nv; let u = i / nu - 0.5; if (clampU) u *= clampU(v);
-    fn(u, v, P); pos.push(P.x, P.y, P.z); uvs.push(i / nu, v);
-  }
-  for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) {
-    const a = j * (nu + 1) + i, b = a + 1, c = a + nu + 1, d = c + 1;
-    idx.push(a, c, b, b, c, d);
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-  g.setIndex(idx); g.computeVertexNormals(); return g;
-}
-function merge(geos) {
-  let n = 0; const pos = [], nor = [], uv = [], idx = [];
-  for (const g of geos) {
-    pos.push(...g.attributes.position.array); nor.push(...g.attributes.normal.array); uv.push(...g.attributes.uv.array);
-    for (const i of g.index.array) idx.push(i + n);
-    n += g.attributes.position.count; g.dispose();
-  }
-  const m = new THREE.BufferGeometry();
-  m.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); m.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); m.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  m.setIndex(idx); return m;
-}
-
 /* place les mots sur une surface, rangée par rangée */
-function wordsOnSurface(list, fn, { rows, wordH, along = 'u', widthAt, colorAt, both = true, gap = 0.28, radial }) {
+function wordsOnSurface(list, fn, { rows, wordH, along = 'u', widthAt, colorAt, both = false, gap = 0.18, radial }) {
   const P = new THREE.Vector3(), A = new THREE.Vector3(), B = new THREE.Vector3(), Tu = new THREE.Vector3(), Tv = new THREE.Vector3(), Nn = new THREE.Vector3();
   const e = 0.004;
   for (const r of rows) {
@@ -129,7 +100,7 @@ function wordsOnSurface(list, fn, { rows, wordH, along = 'u', widthAt, colorAt, 
         const Z = Nn.clone().multiplyScalar(side), X = dir.clone();
         let Y = new THREE.Vector3().crossVectors(Z, X);
         if (along === 'u' ? (Y.y < -0.2 || (Y.y < 0.2 && Y.dot(up) < 0)) : Y.y < 0) { X.negate(); Y = new THREE.Vector3().crossVectors(Z, X); }
-        list.items.push({ p: P.clone().addScaledVector(Z, 0.0045), X, Y, Z, w: ww, h: wordH, si, col: colorAt(u, v) });
+        list.items.push({ p: P.clone(), X, Y, Z, w: ww, h: wordH, si, col: colorAt(u, v) });
       }
     }
   }
@@ -138,83 +109,74 @@ function wordsOnSurface(list, fn, { rows, wordH, along = 'u', widthAt, colorAt, 
 function buildRose(atlas, hi) {
   const group = new THREE.Group();
   const list = { slots: atlas.slots, items: [] };
-  const bodies = [], greens = [];
-  const crimson = new THREE.Color('#ff3b6b'), blush = new THREE.Color('#ffc2d4'), gold = new THREE.Color('#ffe2a8');
+  const WS = hi ? 1 : 1.45; // sur mobile, des mots moins nombreux mais plus grands : lisibles même en petit
+  const deepRed = new THREE.Color('#9e0b33'), crimson = new THREE.Color('#ff2d5f'), blush = new THREE.Color('#ff9fbd'), gold = new THREE.Color('#ffd9a0');
   const radialOf = (P) => new THREE.Vector3(P.x, 0, P.z).normalize();
   // pétales
   for (let k = 0; k < N_PETALS; k++) {
     const p = petalParams(k), f = (u, v, o) => petalPoint(p, u, v, o);
-    bodies.push(surfaceGeometry(f, 14, 14, outline));
-    const wordH = 0.026 + 0.022 * p.t, rows = [];
-    for (let v = 0.05; v < 0.97; v += (wordH * 1.12) / p.h) rows.push(v);
+    const wordH = (0.021 + 0.019 * p.t) * WS, rows = [];
+    for (let v = 0.03; v < 0.98; v += (wordH * 1.0) / p.h) rows.push(v);
     wordsOnSurface(list, f, {
       rows, wordH, radial: radialOf,
       widthAt: (v) => ({ world: p.w * outline(v) * (1 - 0.25 * (1 - v) * (1 - v)) * 0.96, param: outline(v) * 0.96 }),
-      colorAt: (u, v) => crimson.clone().lerp(blush, Math.min(1, v * 0.8 + p.t * 0.35 + rnd() * 0.15)).lerp(gold, rnd() < 0.06 ? 0.5 : 0),
+      colorAt: (u, v) => { const k = Math.min(1, v * 0.55 + p.t * 0.6 + rnd() * 0.12); return (k < 0.5 ? deepRed.clone().lerp(crimson, k * 2) : crimson.clone().lerp(blush, (k - 0.5) * 2)).lerp(gold, rnd() < 0.05 ? 0.45 : 0); },
     });
   }
   // tige
   const stemPts = []; for (let i = 0; i <= 12; i++) { const y = -0.1 - i * 0.118; stemPts.push(new THREE.Vector3(0.05 * Math.sin(y * 2.1), y, 0.03 * Math.cos(y * 1.7))); }
   const curve = new THREE.CatmullRomCurve3(stemPts), SR = 0.042;
-  greens.push(new THREE.TubeGeometry(curve, 80, SR, 14, false));
-  const leafGreen = new THREE.Color('#7fe08f'), deep = new THREE.Color('#3fbf7a');
+  const leafGreen = new THREE.Color('#9af0a4'), deep = new THREE.Color('#45c97f');
   {
-    const len = curve.getLength(), wordH = 0.024, ncol = Math.max(6, Math.floor((Math.PI * 2 * SR) / (wordH * 1.12)));
+    const len = curve.getLength(), wordH = 0.022 * WS, ncol = Math.max(6, Math.floor((Math.PI * 2 * SR) / (wordH * 0.95)));
     const P = new THREE.Vector3(), T = new THREE.Vector3();
     for (let c = 0; c < ncol; c++) {
       let d = rnd() * 0.08;
       while (true) {
         const si = Math.floor(rnd() * WORDS.length), ww = wordH * atlas.slots[si].aspect;
         if (d + ww > len * 0.99) break;
-        const s = (d + ww / 2) / len; d += ww + wordH * 0.3;
+        const s = (d + ww / 2) / len; d += ww + wordH * 0.18;
         curve.getPointAt(s, P); curve.getTangentAt(s, T);
         const ref = new THREE.Vector3(1, 0, 0);
         const n1 = new THREE.Vector3().crossVectors(T, ref).normalize(), n2 = new THREE.Vector3().crossVectors(T, n1).normalize();
         const ang = (c / ncol) * Math.PI * 2 + s * 5.0;
         const Z = n1.clone().multiplyScalar(Math.cos(ang)).addScaledVector(n2, Math.sin(ang)).normalize();
         const X = T.clone().normalize(), Y = new THREE.Vector3().crossVectors(Z, X);
-        list.items.push({ p: P.clone().addScaledVector(Z, SR + 0.004), X, Y, Z, w: ww, h: wordH, si, col: deep.clone().lerp(leafGreen, rnd()) });
+        list.items.push({ p: P.clone().addScaledVector(Z, SR), X, Y, Z, w: ww, h: wordH, si, col: deep.clone().lerp(leafGreen, rnd()) });
       }
     }
   }
   // feuilles et sépales
   const leaves = [
-    { at: 0.42, len: 0.8, W: 0.34, lift: 0.28, droop: 0.32, fold: 0.18, yaw: 0.4, tilt: 0.1 },
-    { at: 0.68, len: 0.62, W: 0.3, lift: 0.22, droop: 0.28, fold: 0.18, yaw: Math.PI + 0.5, tilt: -0.1 },
+    { at: 0.42, len: 0.85, W: 0.42, lift: 0.28, droop: 0.32, fold: 0.18, yaw: 0.4, tilt: 0.1 },
+    { at: 0.68, len: 0.66, W: 0.36, lift: 0.22, droop: 0.28, fold: 0.18, yaw: Math.PI + 0.5, tilt: -0.1 },
   ];
   for (let i = 0; i < 5; i++) leaves.push({ sepal: true, len: 0.3, W: 0.1, lift: -0.02, droop: 0.12, fold: 0.1, yaw: i * 1.2566 + 0.3, tilt: 0 });
   for (const L of leaves) {
     const base = L.sepal ? new THREE.Vector3(0, -0.1, 0) : curve.getPointAt(L.at);
     L.M = new THREE.Matrix4().makeTranslation(base.x, base.y, base.z).multiply(new THREE.Matrix4().makeRotationY(L.yaw)).multiply(new THREE.Matrix4().makeRotationX(L.tilt));
     const f = (u, v, o) => leafPoint(L, u, v, o);
-    greens.push(surfaceGeometry(f, 8, 16));
-    const wordH = L.sepal ? 0.016 : 0.026, rows = [];
-    for (let u = -0.36; u <= 0.37; u += (wordH * 1.15) / (L.W)) rows.push(u);
+    const wordH = (L.sepal ? 0.015 : 0.022) * WS, rows = [];
+    for (let u = -0.4; u <= 0.41; u += (wordH * 1.0) / (L.W)) rows.push(u);
     wordsOnSurface(list, f, {
-      rows, wordH, along: 'v', gap: 0.35,
+      rows, wordH, along: 'v', gap: 0.2,
       widthAt: (u) => ({ world: L.len * 0.9 * Math.max(0, 1 - Math.abs(u) * 1.6), param: 0.9 * Math.max(0, 1 - Math.abs(u) * 1.6) }),
       colorAt: () => deep.clone().lerp(leafGreen, 0.3 + rnd() * 0.7),
     });
   }
 
-  // matériaux
-  const petalMat = new THREE.MeshPhysicalMaterial({
-    color: '#7a0526', roughness: 0.42, metalness: 0, side: THREE.DoubleSide, sheen: 1, sheenColor: new THREE.Color('#ff7a9c'), sheenRoughness: 0.45,
-    transmission: hi ? 0.35 : 0, thickness: 0.15, transparent: !hi, opacity: hi ? 1 : 0.88, emissive: '#2a0010', emissiveIntensity: 0.6, clearcoat: 0.25, clearcoatRoughness: 0.5,
-  });
-  const greenMat = new THREE.MeshPhysicalMaterial({ color: '#174a2a', roughness: 0.5, side: THREE.DoubleSide, sheen: 0.6, sheenColor: new THREE.Color('#9be7a7'), emissive: '#03140a' });
-  const petalsMesh = new THREE.Mesh(merge(bodies), petalMat); petalsMesh.castShadow = true; petalsMesh.receiveShadow = true;
-  const greenMesh = new THREE.Mesh(merge(greens.map((g) => (g.index ? g : g))), greenMat); greenMesh.castShadow = true;
-  group.add(petalsMesh, greenMesh);
-
+  // pas de pétale plein : ce sont les mots, et seulement eux, qui dessinent la rose
   // les mots : un seul InstancedMesh
   const U = { uTime: { value: 0 }, uPulse: { value: 0 } };
-  const wordMat = new THREE.MeshStandardMaterial({ map: atlas.tex, alphaTest: 0.42, roughness: 0.35, metalness: 0.05, side: THREE.FrontSide });
+  const wordMat = new THREE.MeshStandardMaterial({ map: atlas.tex, alphaTest: 0.38, roughness: 0.4, metalness: 0.05, side: THREE.DoubleSide });
   wordMat.onBeforeCompile = (sh) => {
     sh.uniforms.uTime = U.uTime; sh.uniforms.uPulse = U.uPulse;
     sh.vertexShader = 'attribute vec4 aUv;\nattribute float aSeed;\nvarying float vSeed;\n' + sh.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\nvMapUv = aUv.xy + uv * aUv.zw;\nvSeed = aSeed;');
-    sh.fragmentShader = 'uniform float uTime;\nuniform float uPulse;\nvarying float vSeed;\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>',
-      '#include <emissivemap_fragment>\nfloat tw = 0.5 + 0.5 * sin(uTime * 1.4 + vSeed * 40.0);\ntotalEmissiveRadiance += diffuseColor.rgb * (0.28 + 0.55 * tw * tw + uPulse * 1.2);');
+    // vu de dos, on retourne le mot pour qu'il ne soit jamais écrit à l'envers
+    sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n');
+    sh.vertexShader = sh.vertexShader.replace('varying float vSeed;', 'varying float vSeed;\nvarying vec4 vBox;').replace('vSeed = aSeed;', 'vSeed = aSeed;\nvBox = aUv;');
+    sh.fragmentShader = 'uniform float uTime;\nuniform float uPulse;\nvarying float vSeed;\nvarying vec4 vBox;\n' + sh.fragmentShader.replace('#include <map_fragment>', 'vec2 wUv = vMapUv; if (!gl_FrontFacing) wUv.x = 2.0 * vBox.x + vBox.z - wUv.x;\nvec4 sampledDiffuseColor = texture2D(map, wUv);\ndiffuseColor *= sampledDiffuseColor;').replace('#include <emissivemap_fragment>',
+      '#include <emissivemap_fragment>\nfloat tw = 0.5 + 0.5 * sin(uTime * 1.4 + vSeed * 40.0);\ntotalEmissiveRadiance += diffuseColor.rgb * (0.32 + 0.4 * tw * tw + uPulse * 1.4);');
   };
   const quad = new THREE.PlaneGeometry(1, 1);
   const n = list.items.length;
@@ -305,14 +267,15 @@ const GradeShader = {
 export function createRoseHero(host, { onTap, onWord } = {}) {
   try { const c = document.createElement('canvas'); if (!(c.getContext('webgl2') || c.getContext('webgl'))) return null; } catch (e) { return null; }
   const coarse = matchMedia('(pointer: coarse)').matches;
+  let explore = false;
   const hi = !coarse && innerWidth > 900 && (navigator.hardwareConcurrency || 4) >= 4;
   const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
-  const PR = Math.min(devicePixelRatio, hi ? 1.75 : 1.3);
+  const PR = Math.min(devicePixelRatio, hi ? 1.5 : 1.6);
   renderer.setPixelRatio(PR);
-  renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0;
-  renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.92;
+  renderer.shadowMap.enabled = false;
   renderer.domElement.setAttribute('role', 'img');
-  renderer.domElement.setAttribute('aria-label', "Une rose en 3D entièrement écrite avec « je t'aime » dans des dizaines de langues, entre nos deux avatars");
+  renderer.domElement.setAttribute('aria-label', "Une rose en 3D entièrement écrite avec « je t'aime » dans des dizaines de langues");
   host.prepend(renderer.domElement);
 
   const scene = new THREE.Scene();
@@ -334,8 +297,6 @@ export function createRoseHero(host, { onTap, onWord } = {}) {
   // lumières
   const key = new THREE.SpotLight('#fff1f4', 160, 20, 0.42, 0.85, 2);
   key.position.set(0.6, 7.2, 2.2); key.target.position.set(0, 1.2, 0);
-  key.castShadow = true; key.shadow.mapSize.set(hi ? 2048 : 1024, hi ? 2048 : 1024); key.shadow.bias = -0.0004; key.shadow.normalBias = 0.02; key.shadow.radius = 6;
-  key.shadow.camera.near = 2; key.shadow.camera.far = 14;
   scene.add(key, key.target);
   const rim = new THREE.PointLight('#ff4d8d', 14, 9, 2); rim.position.set(-1.8, 2.6, -2.4); scene.add(rim);
   const rim2 = new THREE.PointLight('#8f7bff', 8, 9, 2); rim2.position.set(2.2, 1.6, -2); scene.add(rim2);
@@ -344,7 +305,7 @@ export function createRoseHero(host, { onTap, onWord } = {}) {
   // sol : miroir velours + ombres
   const floorR = 9;
   if (hi) {
-    const mirror = new Reflector(new THREE.CircleGeometry(floorR, 64), { color: '#5a3040', textureWidth: 1024, textureHeight: 1024, clipBias: 0.003 });
+    const mirror = new Reflector(new THREE.CircleGeometry(floorR, 64), { color: '#5a3040', textureWidth: 512, textureHeight: 512, clipBias: 0.003 });
     mirror.rotation.x = -Math.PI / 2; scene.add(mirror);
     const veil = new THREE.Mesh(new THREE.CircleGeometry(floorR, 64), new THREE.MeshStandardMaterial({ color: '#1c040c', roughness: 0.55, transparent: true, opacity: 0.78 }));
     veil.rotation.x = -Math.PI / 2; veil.position.y = 0.002; veil.receiveShadow = true; scene.add(veil);
@@ -352,8 +313,11 @@ export function createRoseHero(host, { onTap, onWord } = {}) {
     const floor = new THREE.Mesh(new THREE.CircleGeometry(floorR, 64), new THREE.MeshStandardMaterial({ color: '#230610', roughness: 0.32, metalness: 0.2 }));
     floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
   }
-  const shadowCatcher = new THREE.Mesh(new THREE.CircleGeometry(floorR, 64), new THREE.ShadowMaterial({ opacity: 0.55, color: '#000000' }));
-  shadowCatcher.rotation.x = -Math.PI / 2; shadowCatcher.position.y = 0.004; shadowCatcher.receiveShadow = true; scene.add(shadowCatcher);
+  // une lueur au sol, sous la rose, à la place d'une ombre
+  const glowC = document.createElement('canvas'); glowC.width = glowC.height = 128; { const g = glowC.getContext('2d'), gr = g.createRadialGradient(64, 64, 0, 64, 64, 64); gr.addColorStop(0, 'rgba(255,61,113,.55)'); gr.addColorStop(1, 'rgba(255,61,113,0)'); g.fillStyle = gr; g.fillRect(0, 0, 128, 128); }
+  const glow = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 2.6), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(glowC), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+  glow.rotation.x = -Math.PI / 2; glow.position.y = 0.01; scene.add(glow);
+  const heart = new THREE.PointLight('#ff4d7d', 1.5, 2.5, 2); heart.position.set(0, 2.2, 0); scene.add(heart);
 
   // la rose
   const atlas = wordAtlas();
@@ -367,32 +331,13 @@ export function createRoseHero(host, { onTap, onWord } = {}) {
   scene.add(cone);
   const motes = dust(hi ? 900 : 320); motes.material.uniforms.uPR.value = PR; scene.add(motes);
 
-  // avatars
-  let avatars = [];
-  function setAvatars(list) {
-    avatars.forEach((a) => { scene.remove(a); disposeAvatar(a); });
-    avatars = list.map((cfg, i) => {
-      const a = makeAvatar(cfg); a.scale.setScalar(0.78);
-      const x = i === 0 ? -1.45 : 1.45; a.position.set(x, 0, 0.9); a.rotation.y = x < 0 ? 0.5 : -0.5;
-      a.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
-      scene.add(a); return a;
-    });
-    if (!running) draw(0);
-  }
+  function setAvatars() {}
 
   // post-traitement
-  const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: hi ? 4 : 2 });
+  const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: hi ? 4 : 0 });
   const composer = new EffectComposer(renderer, rt);
   composer.addPass(new RenderPass(scene, cam));
-  let gtao = null;
-  if (hi) {
-    gtao = new GTAOPass(scene, cam, 1, 1); gtao.output = GTAOPass.OUTPUT.Default; gtao.blendIntensity = 0.85;
-    // les mots sont des cartes découpées : on les retire du calcul d'occlusion (sinon des rectangles sombres apparaissent)
-    const r0 = gtao.render.bind(gtao);
-    gtao.render = (...a) => { rose.words.visible = false; motes.visible = false; cone.visible = false; r0(...a); rose.words.visible = true; motes.visible = true; cone.visible = true; };
-    composer.addPass(gtao);
-  }
-  const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.5, 0.55, 0.74); composer.addPass(bloom);
+  const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.38, 0.5, 0.86); composer.addPass(bloom);
   composer.addPass(new OutputPass());
   const grade = new ShaderPass(GradeShader); composer.addPass(grade);
 
@@ -401,7 +346,7 @@ export function createRoseHero(host, { onTap, onWord } = {}) {
     renderer.setSize(w, h, false); composer.setSize(w, h);
     bloom.resolution.set(w / 2, h / 2); grade.uniforms.uRes.value.set(w * PR, h * PR);
     cam.aspect = w / h;
-    const port = h > w * 1.05; cam.fov = port ? 42 : 30;
+    const port = h > w * 1.05; cam.fov = port ? 37 : 30; if (!explore) { controls.target.y = port ? 1.85 : 1.62; controls.update(); }
     cam.updateProjectionMatrix(); if (!running) draw(0);
   };
 
@@ -415,12 +360,11 @@ export function createRoseHero(host, { onTap, onWord } = {}) {
     if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 6) { down = null; return; }
     down = null;
     ray.setFromCamera(toNdc(e), cam);
-    for (let i = 0; i < avatars.length; i++) if (ray.intersectObject(avatars[i], true).length) { cheer(avatars[i]); onTap && onTap('avatar', i); return; }
     const hit = ray.intersectObject(rose.words, false)[0];
     if (hit && hit.instanceId != null) {
       const it = rose.words.userData.items[hit.instanceId];
       pulse = 1; onWord && onWord(WORDS[it.si][0], WORDS[it.si][1]);
-    } else if (ray.intersectObject(rose.group, true).length) { pulse = 1; onTap && onTap('rose'); }
+    }
   });
   let idleT = 0;
   controls.addEventListener('start', () => { idleT = 0; controls.autoRotate = false; });
@@ -433,7 +377,6 @@ export function createRoseHero(host, { onTap, onWord } = {}) {
     rose.U.uTime.value = t; rose.U.uPulse.value = pulse;
     cone.material.uniforms.uTime.value = t; motes.material.uniforms.uTime.value = t; grade.uniforms.uTime.value = t;
     look.x = damp(look.x, ptr.x, 3, dt); look.y = damp(look.y, ptr.y, 3, dt);
-    avatars.forEach((a, i) => animateAvatar(a, t, dt, { x: look.x * 0.8 + (i === 0 ? 0.45 : -0.45), y: look.y * 0.6 }, i * 1.3));
     rose.group.rotation.y += dt * 0.05;
     rose.group.position.y = 1.95 + Math.sin(t * 0.9) * 0.02;
     pulse = Math.max(0, pulse - dt * 1.2);
@@ -456,7 +399,7 @@ export function createRoseHero(host, { onTap, onWord } = {}) {
   document.addEventListener('visibilitychange', sync);
   size();
 
-  let explore = false;
+
   return {
     words: rose.count,
     setAvatars,

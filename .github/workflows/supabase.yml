@@ -53,4 +53,4 @@ jobs:
 
       - name: Déployer les fonctions (aperçu des épingles Pinterest)
         if: steps.secrets.outputs.ok == 'true' && github.event_name != 'pull_request'
-        run: supabase functions deploy pin-preview --project-ref "$PROJECT_REF" --use-api
+        run: supabase functions deploy pin-preview --project-ref "$PROJECT_REF" --use-api --yes
