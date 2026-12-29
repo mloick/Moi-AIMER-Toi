@@ -389,12 +389,13 @@
     sentBox.append(
       h('div.sent-head', {}, [
         h('h2.title.small', { text: 'Les lettres que tu as écrites' }),
-        o ? h('button.btn.primary', { type: 'button', text: `✍️ Écrire à ${o.display_name}`, onclick: () => editLetter() }) : null,
+        h('button.btn.primary', { type: 'button', text: o ? `✍️ Écrire à ${o.display_name}` : '✍️ Écrire une lettre', onclick: () => editLetter() }),
       ]),
+      o ? null : inviteCard(),
       data.sent.length ? h('div.sent-list', {}, data.sent.map((l) => h('div.sent-item', {}, [
         h('div', {}, [
           h('h3', { text: l.title }),
-          h('p.muted.small', { text: `Pour ${MAT.userName(l.to_id)} · ` + (l.opened_at ? `ouverte ${fmtAgo(l.opened_at)} 💖`
+          h('p.muted.small', { text: (l.to_id ? `Pour ${MAT.userName(l.to_id)} · ` : 'Pour ton amour, remise dès son inscription · ') + (l.opened_at ? `ouverte ${fmtAgo(l.opened_at)} 💖`
             : l.is_open ? 'pas encore ouverte' : `scellée jusqu'au ${fmtDateTime(l.unlock_at)}`) }),
         ]),
         h('span.spacer'),
@@ -472,12 +473,12 @@
     const defUnlock = isBirthday() ? new Date() : nextBirthday();
     const unlock = h('input', { type: 'datetime-local', value: l ? (l.unlock_at ? toLocalInput(new Date(l.unlock_at)) : '') : toLocalInput(defUnlock) });
     const btn = h('button.btn.primary', { type: 'submit', text: l ? 'Enregistrer' : 'Sceller la lettre 💌' });
-    const close = modal(l ? 'Modifier la lettre' : `Une lettre pour ${o.display_name}`, h('form.form', { onsubmit: async (e) => {
+    const close = modal(l ? 'Modifier la lettre' : (o ? `Une lettre pour ${o.display_name}` : 'Une lettre pour ton amour'), h('form.form', { onsubmit: async (e) => {
       e.preventDefault(); busy(btn, true);
       const fields = { title: title.value.trim(), body: body.value, unlock_at: unlock.value ? new Date(unlock.value).toISOString() : null };
       try {
         if (l) await DB.letters.update(l, fields);
-        else await DB.letters.create({ ...fields, to_id: o.id });
+        else await DB.letters.create({ ...fields, to_id: o ? o.id : null });
         close(); toast(l ? 'Lettre mise à jour' : 'Lettre scellée 💌'); route();
       } catch (err) { toast(err.message, 'error'); busy(btn, false); }
     } }, [
@@ -594,6 +595,21 @@
     paint();
   }
 
+  // Lien d'invitation, tant que la 2e place n'est pas prise
+  function inviteCard() {
+    const code = ctx.settings.invite_code;
+    if (!code || ctx.users.length >= 2) return null;
+    const link = location.origin + location.pathname + '?invite=' + encodeURIComponent(code);
+    const btn = h('button.btn.small', { type: 'button', text: 'Copier le lien', onclick: async () => {
+      try { await navigator.clipboard.writeText(link); toast('Lien copié 💌'); } catch (e) { prompt('Copie ce lien :', link); }
+    } });
+    return h('div.invite-card', {}, [
+      h('p', { text: "Elle n'a pas encore de compte. Tes lettres l'attendront et lui seront remises à son inscription." }),
+      h('p.muted.small', { text: 'Sa place est réservée : elle ne peut s’inscrire qu’avec ce lien. Envoie-le-lui le jour J.' }),
+      h('div.invite-row', {}, [h('code', { text: link }), btn]),
+    ]);
+  }
+
   // ================================================================ RÉGLAGES
   function openSettings() {
     const s = ctx.settings;
@@ -617,6 +633,7 @@
       h('div.row2', {}, [field('Ensemble depuis le', start), field('Anniversaire (MM-JJ)', bd)]),
       field("Titre de l'accueil", ttl),
       field("Message de l'accueil", msg),
+      inviteCard(),
       h('div.actions', {}, btn),
     ]));
   }
@@ -675,6 +692,16 @@
     if (!rb.childElementCount) LoveRose.build(rb, { interactive: false });
     DB.siteStatus().then((st) => {
       const full = st.members >= 2;
+      const inv = document.getElementById('inviteField');
+      const fromUrl = new URLSearchParams(location.search).get('invite') || '';
+      const sf = document.getElementById('signupForm');
+      if (sf.invite && fromUrl && !sf.invite.value) sf.invite.value = fromUrl;
+      if (inv) {
+        inv.classList.toggle('hidden', st.members < 1 || !!fromUrl);
+        if (sf.invite) sf.invite.required = st.members >= 1 && !fromUrl;
+      }
+      document.getElementById('inviteOk').classList.toggle('hidden', !(fromUrl && st.members === 1));
+      if (fromUrl && st.members === 1) switchTab('signup');
       document.getElementById('authTabs').classList.toggle('hidden', full);
       document.getElementById('signupFull').classList.toggle('hidden', !full);
       if (full) switchTab('login');
@@ -728,6 +755,7 @@
         const res = await DB.signUp({
           first_name: form.first_name.value.trim(), last_name: form.last_name.value.trim(),
           nickname: nick, email: form.email.value, password: form.password.value, color,
+          invite: form.invite ? form.invite.value.trim() : '',
         });
         if (res.needsConfirm) {
           err.textContent = '';

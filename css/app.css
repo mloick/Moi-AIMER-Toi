@@ -134,6 +134,11 @@ select option { color: #222; }
 .heart-dots { display: flex; gap: 6px; flex-wrap: wrap; }
 .heart-dot { width: 36px; height: 36px; border-radius: 50%; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.05); font-size: 1.4rem; line-height: 1; transition: transform 0.2s, background 0.2s; }
 .heart-dot.on { transform: scale(1.15); background: rgba(255, 255, 255, 0.16); border-color: currentColor; }
+.invite-ok { margin: 0; text-align: center; color: var(--gold); font-weight: 600; font-size: 0.9rem; }
+.invite-card { margin: 18px 0; padding: 16px 18px; border-radius: 18px; border: 1px dashed rgba(233, 194, 122, 0.5); background: rgba(233, 194, 122, 0.08); display: grid; gap: 6px; }
+.invite-card p { margin: 0; }
+.invite-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 6px; }
+.invite-row code { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 0.8rem; background: rgba(0, 0, 0, 0.25); padding: 8px 10px; border-radius: 10px; }
 .signup-done { text-align: center; display: grid; gap: 8px; padding: 10px 0; }
 .signup-done .big { font-size: 3rem; }
 .login-card .row2 { gap: 10px; }

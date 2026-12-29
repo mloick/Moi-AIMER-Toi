@@ -95,15 +95,18 @@
       async signUp(f) {
         const { data: free } = await sb.rpc('nickname_available', { nick: f.nickname });
         if (free === false) throw new Error('Ce surnom est déjà pris, choisis-en un autre ♥');
+        const { data: okInvite } = await sb.rpc('invite_valid', { code: f.invite || '' });
+        if (okInvite === false) throw new Error('Ce code d’invitation n’est pas le bon. Utilise le lien qu’on t’a envoyé ♥');
         const { data, error } = await sb.auth.signUp({
           email: f.email.trim(), password: f.password,
-          options: { data: { first_name: f.first_name, last_name: f.last_name, nickname: f.nickname, color: f.color },
+          options: { data: { first_name: f.first_name, last_name: f.last_name, nickname: f.nickname, color: f.color, invite: f.invite || '' },
             emailRedirectTo: location.origin + location.pathname },
         });
         if (error) {
           if (/already/i.test(error.message)) throw new Error('Un compte existe déjà avec cet e-mail');
           if (/password/i.test(error.message)) throw new Error('Mot de passe trop faible : 6 caractères minimum');
-          if (/surnom/i.test(error.message) || /Database error/i.test(error.message)) throw new Error('Ce surnom est déjà pris, choisis-en un autre ♥');
+          if (/surnom/i.test(error.message)) throw new Error('Ce surnom est déjà pris, choisis-en un autre ♥');
+          if (/invitation/i.test(error.message) || /Database error/i.test(error.message)) throw new Error('Inscription refusée : vérifie ton code d’invitation et ton surnom');
           throw new Error(error.message);
         }
         if (!data.session) return { needsConfirm: true };
@@ -256,7 +259,7 @@
       settings: {
         start_date: '2023-11-10', birthday: '01-01', home_title: 'Joyeux anniversaire, mon amour',
         home_message: "Ce site, c'est notre petit coin à nous. Un endroit pour garder nos souvenirs, rêver à ce qui nous attend et se dire, tous les jours, à quel point on s'aime.",
-        story: '',
+        story: '', invite_code: 'DEMO2026',
       },
       memories: [], notes: [], plans: [], letters: [], items: [],
       boards: [
@@ -302,6 +305,7 @@
           first_name: f.first_name, last_name: f.last_name, color: f.color, approved: st.users.filter((x) => x.approved).length < 2 };
         st.users.push(u);
         st.boards.push({ id: nextId(), title: 'Le vision board de ' + f.nickname, owner_id: u.id, locked: false, background: 'paper' });
+        if (u.approved) st.letters.forEach((l) => { if (!l.to_id && l.from_id !== u.id) l.to_id = u.id; });
         st.session = u.id; save();
         return wait({ needsConfirm: false });
       },
