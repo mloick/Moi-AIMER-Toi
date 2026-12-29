@@ -1,0 +1,52 @@
+# Met à jour la base Supabase automatiquement.
+# - Sur une pull request : vérifie les migrations sans rien changer (dry run).
+# - Quand une migration arrive sur main : l'applique à la base.
+# Secrets à créer une fois dans GitHub (Settings → Secrets and variables → Actions) :
+#   SUPABASE_ACCESS_TOKEN  jeton perso : supabase.com/dashboard/account/tokens
+#   SUPABASE_DB_PASSWORD   mot de passe de la base choisi à la création du projet
+name: Base Supabase
+
+on:
+  push:
+    branches: [main]
+    paths: ['supabase/migrations/**', '.github/workflows/supabase.yml']
+  pull_request:
+    paths: ['supabase/migrations/**', '.github/workflows/supabase.yml']
+  workflow_dispatch:
+
+concurrency:
+  group: supabase-db
+  cancel-in-progress: false
+
+jobs:
+  migrations:
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+      PROJECT_REF: yjtldedodjjenqjszrck
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Secrets présents ?
+        id: secrets
+        run: |
+          if [ -z "$SUPABASE_ACCESS_TOKEN" ] || [ -z "$SUPABASE_DB_PASSWORD" ]; then
+            echo "::warning::Secrets SUPABASE_ACCESS_TOKEN / SUPABASE_DB_PASSWORD absents : base non mise à jour."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: supabase/setup-cli@v1
+        if: steps.secrets.outputs.ok == 'true'
+        with:
+          version: 3.8.0
+
+      - name: Vérifier les migrations (sans rien changer)
+        if: steps.secrets.outputs.ok == 'true' && github.event_name == 'pull_request'
+        run: supabase db push --remote="$PROJECT_REF" -p "$SUPABASE_DB_PASSWORD" --include-all --dry-run
+
+      - name: Appliquer les migrations
+        if: steps.secrets.outputs.ok == 'true' && github.event_name != 'pull_request'
+        run: printf 'y\n' | supabase db push --remote="$PROJECT_REF" -p "$SUPABASE_DB_PASSWORD" --include-all
