@@ -77,18 +77,53 @@
         uid = data.session ? data.session.user.id : null;
         return data.session ? data.session.user : null;
       },
-      async signIn(email, password) {
-        const { data, error } = await sb.auth.signInWithPassword({ email: email.trim(), password });
-        if (error) throw new Error(/invalid/i.test(error.message) ? 'E-mail ou mot de passe incorrect' : error.message);
+      async signIn(ident, password) {
+        let email = ident.trim();
+        if (!email.includes('@')) {
+          const { data } = await sb.rpc('login_email', { nick: email });
+          if (!data) throw new Error('Je ne connais pas ce surnom… vérifie l’orthographe');
+          email = data;
+        }
+        const { data, error } = await sb.auth.signInWithPassword({ email, password });
+        if (error) {
+          if (/confirm/i.test(error.message)) throw new Error('Confirme d’abord ton e-mail (regarde ta boîte mail) 💌');
+          throw new Error(/invalid/i.test(error.message) ? 'Surnom ou mot de passe incorrect' : error.message);
+        }
         uid = data.user.id;
         return data.user;
+      },
+      async signUp(f) {
+        const { data: free } = await sb.rpc('nickname_available', { nick: f.nickname });
+        if (free === false) throw new Error('Ce surnom est déjà pris, choisis-en un autre ♥');
+        const { data, error } = await sb.auth.signUp({
+          email: f.email.trim(), password: f.password,
+          options: { data: { first_name: f.first_name, last_name: f.last_name, nickname: f.nickname, color: f.color },
+            emailRedirectTo: location.origin + location.pathname },
+        });
+        if (error) {
+          if (/already/i.test(error.message)) throw new Error('Un compte existe déjà avec cet e-mail');
+          if (/password/i.test(error.message)) throw new Error('Mot de passe trop faible : 6 caractères minimum');
+          if (/surnom/i.test(error.message) || /Database error/i.test(error.message)) throw new Error('Ce surnom est déjà pris, choisis-en un autre ♥');
+          throw new Error(error.message);
+        }
+        if (!data.session) return { needsConfirm: true };
+        uid = data.user.id;
+        return { needsConfirm: false };
+      },
+      async siteStatus() {
+        const { data } = await sb.rpc('site_status');
+        return data || { members: 0 };
+      },
+      async nicknameAvailable(n) {
+        const { data } = await sb.rpc('nickname_available', { nick: n });
+        return data !== false;
       },
       async signOut() { await sb.auth.signOut(); uid = null; },
       async updatePassword(pw) { check(await sb.auth.updateUser({ password: pw })); },
       onSignedOut(cb) { sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_OUT') cb(); }); },
 
       async me() {
-        const users = check(await sb.from('profiles').select('id, display_name, color, approved').order('created_at'));
+        const users = check(await sb.from('profiles').select('id, display_name, nickname, first_name, color, approved').order('created_at'));
         const me = users.find((u) => u.id === uid);
         if (!me || !me.approved) throw Object.assign(new Error("Ce compte n'a pas accès à ce site."), { code: 'not_member' });
         const settings = {};
@@ -215,8 +250,8 @@
       seq: 100,
       session: null,
       users: [
-        { id: 'u-lui', email: 'lui@demo', display_name: 'Lui', color: '#5b8def', approved: true },
-        { id: 'u-elle', email: 'elle@demo', display_name: 'Elle', color: '#e85d75', approved: true },
+        { id: 'u-lui', email: 'lui@demo', nickname: 'Lui', display_name: 'Lui', color: '#5b8def', approved: true },
+        { id: 'u-elle', email: 'elle@demo', nickname: 'Elle', display_name: 'Elle', color: '#e85d75', approved: true },
       ],
       settings: {
         start_date: '2023-11-10', birthday: '01-01', home_title: 'Joyeux anniversaire, mon amour',
@@ -254,18 +289,32 @@
       demo: true,
       reset() { localStorage.removeItem(KEY); },
       async session() { return uid() ? wait(st.users.find((u) => u.id === uid())) : null; },
-      async signIn(email, password) {
-        const u = st.users.find((x) => x.email === email.trim().toLowerCase());
-        if (!u || password !== 'demo') throw new Error('Démo : utilise lui@demo ou elle@demo, mot de passe « demo »');
+      async signIn(ident, password) {
+        const id = ident.trim().toLowerCase();
+        const u = st.users.find((x) => x.email === id || (x.nickname || '').toLowerCase() === id);
+        if (!u || password !== (u.password || 'demo')) throw new Error('Démo : utilise lui@demo ou elle@demo, mot de passe « demo »');
         st.session = u.id; save();
         return wait(u);
       },
+      async signUp(f) {
+        if (st.users.some((x) => (x.nickname || '').toLowerCase() === f.nickname.toLowerCase())) throw new Error('Ce surnom est déjà pris, choisis-en un autre ♥');
+        const u = { id: 'u-' + nextId(), email: f.email.toLowerCase(), password: f.password, display_name: f.nickname, nickname: f.nickname,
+          first_name: f.first_name, last_name: f.last_name, color: f.color, approved: st.users.filter((x) => x.approved).length < 2 };
+        st.users.push(u);
+        st.boards.push({ id: nextId(), title: 'Le vision board de ' + f.nickname, owner_id: u.id, locked: false, background: 'paper' });
+        st.session = u.id; save();
+        return wait({ needsConfirm: false });
+      },
+      async siteStatus() { return wait({ members: st.users.filter((x) => x.approved).length }); },
+      async nicknameAvailable(n) { return wait(!st.users.some((x) => (x.nickname || '').toLowerCase() === n.trim().toLowerCase())); },
       async signOut() { st.session = null; save(); },
       async updatePassword() { return wait(); },
       onSignedOut() {},
       async me() {
         need();
-        return wait({ user: st.users.find((u) => u.id === uid()), users: st.users, settings: st.settings });
+        const me = st.users.find((u) => u.id === uid());
+        if (!me || !me.approved) throw Object.assign(new Error("Ce compte n'a pas accès à ce site."), { code: 'not_member' });
+        return wait({ user: me, users: st.users.filter((u) => u.approved), settings: st.settings });
       },
       async saveSettings(obj) { Object.assign(st.settings, obj); save(); return wait(); },
       async saveProfile(fields) { Object.assign(st.users.find((u) => u.id === uid()), fields); save(); return wait(); },

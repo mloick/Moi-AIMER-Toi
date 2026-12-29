@@ -101,7 +101,7 @@ button { cursor: pointer; }
 /* ---------------------------------------------------------- connexion */
 .login { position: relative; z-index: 2; min-height: 100dvh; display: grid; place-items: center; padding: 24px; }
 .login-card {
-  width: min(420px, 100%); text-align: center; padding: 28px 28px 32px;
+  width: min(440px, 100%); text-align: center; padding: 28px 28px 32px;
   background: rgba(26, 10, 18, 0.55); border: 1px solid var(--line); border-radius: 28px;
   backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); box-shadow: var(--shadow);
   animation: rise 0.9s var(--ease) both;
@@ -110,8 +110,8 @@ button { cursor: pointer; }
 .script-title { font-family: var(--serif); font-weight: 500; font-style: italic; font-size: 2.6rem; margin: 4px 0 0; letter-spacing: 0.01em; }
 .beat { display: inline-block; color: var(--rose); animation: beat 1.6s ease-in-out infinite; }
 @keyframes beat { 0%, 100% { transform: scale(1); } 15% { transform: scale(1.18); } 30% { transform: scale(0.96); } 45% { transform: scale(1.1); } }
-#loginForm { display: grid; gap: 14px; margin-top: 22px; text-align: left; }
-#loginForm label, .field { display: grid; gap: 6px; font-size: 0.85rem; color: var(--muted); font-weight: 600; }
+#loginForm, #signupForm { display: grid; gap: 14px; margin-top: 18px; text-align: left; }
+#loginForm label, #signupForm label, .field { display: grid; gap: 6px; font-size: 0.85rem; color: var(--muted); font-weight: 600; }
 input, textarea, select {
   width: 100%; padding: 12px 14px; border-radius: 14px;
   border: 1px solid var(--line); background: rgba(255, 255, 255, 0.06);
@@ -122,6 +122,21 @@ input:focus, textarea:focus, select:focus { outline: none; border-color: var(--r
 textarea { resize: vertical; line-height: 1.6; }
 input[type='color'] { padding: 4px; height: 48px; }
 select option { color: #222; }
+.auth-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; margin-top: 20px; border-radius: 999px; background: rgba(255, 255, 255, 0.06); border: 1px solid var(--line); }
+.auth-tabs button { border: 0; background: transparent; border-radius: 999px; padding: 9px 6px; font-weight: 700; font-size: 0.82rem; white-space: nowrap; color: var(--muted); min-height: 40px; transition: background 0.2s, color 0.2s; }
+.auth-tabs button.on { background: var(--rose); color: #fff; }
+.signup-intro { margin: 0; text-align: center; font-family: var(--serif); font-style: italic; font-size: 1.35rem; color: var(--blush); }
+#signupForm small { font-weight: 500; }
+.nick-status { min-height: 1.2em; font-size: 0.8rem; }
+.nick-status.ok { color: #9be3b4; }
+.nick-status.taken { color: #ffb3c1; }
+.heart-pick { display: grid; gap: 6px; font-size: 0.85rem; color: var(--muted); font-weight: 600; }
+.heart-dots { display: flex; gap: 6px; flex-wrap: wrap; }
+.heart-dot { width: 36px; height: 36px; border-radius: 50%; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.05); font-size: 1.4rem; line-height: 1; transition: transform 0.2s, background 0.2s; }
+.heart-dot.on { transform: scale(1.15); background: rgba(255, 255, 255, 0.16); border-color: currentColor; }
+.signup-done { text-align: center; display: grid; gap: 8px; padding: 10px 0; }
+.signup-done .big { font-size: 3rem; }
+.login-card .row2 { gap: 10px; }
 .form-error { color: #ffb3c1; min-height: 1.2em; margin: 0; font-size: 0.9rem; text-align: center; }
 .demo-hint { font-size: 0.85rem; color: var(--muted); margin: 0; text-align: center; background: var(--card); padding: 10px; border-radius: 12px; }
 @keyframes rise { from { opacity: 0; transform: translateY(24px); } }

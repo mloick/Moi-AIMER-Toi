@@ -24,13 +24,37 @@
       <div class="login-rose" id="loginRose" aria-hidden="true"></div>
       <h1 class="script-title">Moi <span class="beat">♥</span> Toi</h1>
       <p class="muted">Notre petit coin, rien qu'à nous.</p>
+      <div class="auth-tabs" role="tablist" id="authTabs">
+        <button type="button" role="tab" class="on" data-tab="login" aria-selected="true">Se connecter</button>
+        <button type="button" role="tab" data-tab="signup" aria-selected="false">Créer mon compte ♥</button>
+      </div>
       <form id="loginForm" autocomplete="on">
-        <label>E-mail<input name="email" type="email" autocomplete="username" autocapitalize="none" required></label>
+        <label>Ton surnom ou ton e-mail<input name="ident" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required></label>
         <label>Mot de passe<input name="password" type="password" autocomplete="current-password" required></label>
         <button class="btn primary wide" type="submit">Entrer</button>
         <p class="form-error" id="loginError" role="alert"></p>
         <p class="demo-hint hidden" id="demoHint">Mode démo : connecte-toi avec <b>elle@demo</b> ou <b>lui@demo</b>, mot de passe <b>demo</b>.</p>
       </form>
+      <form id="signupForm" class="hidden" autocomplete="on">
+        <p class="signup-intro">Bienvenue ♥ Dis-moi qui tu es…</p>
+        <div class="row2">
+          <label>Prénom<input name="first_name" autocomplete="given-name" required maxlength="60"></label>
+          <label>Nom<input name="last_name" autocomplete="family-name" maxlength="60"></label>
+        </div>
+        <label>Ton petit surnom <small>(c'est ton identifiant)</small>
+          <input name="nickname" required maxlength="24" placeholder="Choupette, Mon cœur, Bébou…" autocapitalize="words" autocorrect="off" spellcheck="false">
+          <small class="nick-status" id="nickStatus"></small>
+        </label>
+        <label>E-mail<input name="email" type="email" autocomplete="email" autocapitalize="none" required></label>
+        <label>Mot de passe<input name="password" type="password" autocomplete="new-password" minlength="6" required></label>
+        <div class="heart-pick">
+          <span>Ta couleur de cœur</span>
+          <div class="heart-dots" id="heartDots"></div>
+        </div>
+        <button class="btn primary wide" type="submit">Créer mon compte ♥</button>
+        <p class="form-error" id="signupError" role="alert"></p>
+      </form>
+      <p class="muted small hidden" id="signupFull">Les deux places sont déjà prises : ce site est rien qu'à vous deux ♥</p>
     </div>
   </section>
 

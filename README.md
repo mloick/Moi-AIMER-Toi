@@ -10,14 +10,29 @@ choisie, petits mots et projets d'avenir. Sur la page d'accueil, une rose écrit
 - **Aucun texte personnel dans le code** : tout le contenu est dans la base, protégée par
   des règles de sécurité (Row Level Security). Le dépôt peut donc rester public.
 
-## Mise en route (une seule fois)
+## Mise en route
 
-1. Dans Supabase : **SQL Editor → New query**, coller `supabase/schema.sql`, **Run**.
-2. **Authentication → Sign In / Providers** : désactiver *Allow new users to sign up*.
-3. **Authentication → Users → Add user** : créer les deux comptes (e-mail + mot de passe,
-   *Auto Confirm User* coché). Seuls les deux premiers comptes ont accès au site.
-4. `js/config.js` contient l'URL du projet et la clé publique (*publishable / anon*).
-   Ne jamais y mettre la clé `service_role`.
+**Comptes** : chacun crée son compte directement sur le site (prénom, nom, petit surnom,
+e-mail, mot de passe, couleur de cœur). On se connecte ensuite avec son surnom. Seuls les
+deux premiers comptes ont accès ; au-delà, l'inscription affiche que les places sont prises.
+
+Dans Supabase → **Authentication** :
+- laisser **Allow new users to sign up** activé (sinon l'inscription sur le site est refusée) ;
+- conseillé : désactiver **Confirm email**, pour que le compte marche tout de suite ;
+- **URL Configuration → Site URL** : l'adresse du site GitHub Pages.
+
+**Base de données** : les fichiers de `supabase/migrations/` sont appliqués automatiquement
+par GitHub Actions (`.github/workflows/supabase.yml`) dès qu'ils arrivent sur `main`.
+Sur une pull request, l'action vérifie seulement (sans rien changer). Il faut créer une fois
+deux secrets dans GitHub → Settings → Secrets and variables → Actions :
+- `SUPABASE_ACCESS_TOKEN` : jeton perso créé sur supabase.com/dashboard/account/tokens ;
+- `SUPABASE_DB_PASSWORD` : le mot de passe de la base choisi à la création du projet.
+
+Pour changer la base plus tard : ajouter un nouveau fichier `AAAAMMJJHHMMSS_nom.sql`
+dans `supabase/migrations/`, ne jamais modifier un fichier déjà appliqué.
+
+`js/config.js` contient l'URL du projet et la clé publique (*publishable / anon*).
+Ne jamais y mettre la clé `service_role`.
 
 ## Essayer sans Supabase
 
@@ -36,5 +51,6 @@ En local : `python3 -m http.server 8000` puis ouvrir http://localhost:8000/?demo
 | `js/app.js` | navigation et pages |
 | `js/rose.js` | la rose « je t'aime » |
 | `js/board.js` | l'éditeur de vision board |
-| `supabase/schema.sql` | tables, règles de sécurité, stockage des photos |
+| `supabase/migrations/` | tables, règles de sécurité, stockage des photos (appliqués automatiquement) |
+| `.github/workflows/supabase.yml` | applique les migrations à la base |
 | `js/vendor/supabase.js` | librairie Supabase (v2.121.0), copiée pour ne dépendre d'aucun CDN |

@@ -613,7 +613,7 @@
         await loadContext(); paintMe(); close(); toast('Réglages enregistrés'); route();
       } catch (err) { toast(err.message, 'error'); busy(btn, false); }
     } }, [
-      h('div.row2', {}, [field('Ton prénom affiché', name), field('Ta couleur', color)]),
+      h('div.row2', {}, [field('Ton surnom affiché', name), field('Ta couleur', color)]),
       h('div.row2', {}, [field('Ensemble depuis le', start), field('Anniversaire (MM-JJ)', bd)]),
       field("Titre de l'accueil", ttl),
       field("Message de l'accueil", msg),
@@ -673,6 +673,79 @@
     document.getElementById('demoHint').classList.toggle('hidden', !DB.demo);
     const rb = document.getElementById('loginRose');
     if (!rb.childElementCount) LoveRose.build(rb, { interactive: false });
+    DB.siteStatus().then((st) => {
+      const full = st.members >= 2;
+      document.getElementById('authTabs').classList.toggle('hidden', full);
+      document.getElementById('signupFull').classList.toggle('hidden', !full);
+      if (full) switchTab('login');
+    }).catch(() => {});
+  }
+
+  function switchTab(tab) {
+    document.querySelectorAll('#authTabs button').forEach((b) => {
+      const on = b.dataset.tab === tab;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-selected', String(on));
+    });
+    document.getElementById('loginForm').classList.toggle('hidden', tab !== 'login');
+    document.getElementById('signupForm').classList.toggle('hidden', tab !== 'signup');
+  }
+
+  const HEART_COLORS = ['#e85d75', '#ff8fa3', '#c43a5a', '#b06ee8', '#5b8def', '#3fb89a', '#f2a541'];
+  function wireSignup() {
+    const form = document.getElementById('signupForm');
+    const dots = document.getElementById('heartDots');
+    let color = HEART_COLORS[0];
+    HEART_COLORS.forEach((c, i) => {
+      const b = h('button.heart-dot' + (i === 0 ? '.on' : ''), { type: 'button', text: '♥', 'aria-label': 'Couleur ' + c, style: { color: c } });
+      b.addEventListener('click', () => { color = c; dots.querySelectorAll('.heart-dot').forEach((d) => d.classList.remove('on')); b.classList.add('on'); });
+      dots.appendChild(b);
+    });
+    const nickStatus = document.getElementById('nickStatus');
+    let nickTimer;
+    form.nickname.addEventListener('input', () => {
+      clearTimeout(nickTimer);
+      const v = form.nickname.value.trim();
+      nickStatus.textContent = '';
+      nickStatus.className = 'nick-status';
+      if (v.length < 2) return;
+      nickTimer = setTimeout(async () => {
+        const ok = await DB.nicknameAvailable(v).catch(() => true);
+        if (form.nickname.value.trim() !== v) return;
+        nickStatus.textContent = ok ? `« ${v} », trop mignon ✨` : 'Ce surnom est déjà pris';
+        nickStatus.classList.add(ok ? 'ok' : 'taken');
+      }, 350);
+    });
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const btn = form.querySelector('button[type=submit]');
+      const err = document.getElementById('signupError');
+      err.textContent = '';
+      const nick = form.nickname.value.trim();
+      if (nick.includes('@') || nick.length < 2) { err.textContent = 'Choisis un surnom de 2 lettres minimum, sans @'; return; }
+      busy(btn, true, 'Création…');
+      try {
+        const res = await DB.signUp({
+          first_name: form.first_name.value.trim(), last_name: form.last_name.value.trim(),
+          nickname: nick, email: form.email.value, password: form.password.value, color,
+        });
+        if (res.needsConfirm) {
+          err.textContent = '';
+          form.replaceChildren(h('div.signup-done', {}, [
+            h('div.big', { text: '💌' }),
+            h('p', { text: `Presque fini, ${nick} ! Ouvre l’e-mail qu’on vient de t’envoyer et clique sur le lien pour activer ton compte.` }),
+          ]));
+        } else {
+          await enter();
+          hearts(50);
+          toast(`Bienvenue ${nick} ♥`);
+        }
+      } catch (ex) {
+        err.textContent = ex.message;
+      }
+      busy(btn, false);
+    });
+    document.querySelectorAll('#authTabs button').forEach((b) => b.addEventListener('click', () => switchTab(b.dataset.tab)));
   }
 
   async function enter() {
@@ -693,6 +766,7 @@
   MAT.onLoggedOut = () => showLogin('Ta session a expiré, reconnecte-toi.');
 
   function wire() {
+    wireSignup();
     window.addEventListener('hashchange', route);
     document.getElementById('loginForm').addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -700,7 +774,7 @@
       const btn = f.querySelector('button');
       busy(btn, true, 'Connexion…');
       try {
-        await DB.signIn(f.email.value, f.password.value);
+        await DB.signIn(f.ident.value, f.password.value);
         f.password.value = '';
         await enter();
         hearts(20);
