@@ -76,6 +76,9 @@ input:focus, textarea:focus, select:focus { outline: none; border-color: var(--s
 .auth-card { display: flex; flex-direction: column; justify-content: center; gap: 16px; padding: clamp(24px, 5vw, 72px); max-width: 560px; width: 100%; margin: 0 auto; }
 .logo-xl { font-size: clamp(36px, 4vw, 52px); }
 .logo-xl b, .logo b { color: var(--acc); }
+/* logo « mot-cœur » : aimer devient le cœur */
+.logo, .logo-xl { font-family: var(--fd); font-weight: 400 !important; letter-spacing: -.02em; }
+.logo .lh, .logo-xl .lh { width: .78em; height: .78em; fill: var(--acc); vertical-align: -.06em; margin: 0 .06em; display: inline-block; }
 .seg { display: grid; grid-template-columns: 1fr 1fr; background: var(--card); border-radius: 99px; padding: 4px; box-shadow: inset 0 0 0 1.5px var(--line); }
 .seg button { border: 0; background: none; border-radius: 99px; min-height: 44px; font-weight: 700; color: var(--mute); transition: background .25s, color .25s; }
 .seg button[aria-selected=true] { background: var(--ink); color: #fff; }
@@ -84,8 +87,8 @@ input:focus, textarea:focus, select:focus { outline: none; border-color: var(--s
 
 /* ------------------------------------------------ barre du haut */
 .top { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 14px; padding: 10px clamp(14px, 3vw, 32px); background: rgba(255, 227, 236, .94); border-bottom: 1px solid rgba(244, 179, 198, .6); }
-.logo { display: flex; align-items: center; gap: 8px; font-family: var(--fd); font-weight: 800; font-size: 19px; white-space: nowrap; color: var(--ink); text-decoration: none; letter-spacing: -.02em; }
-.logo svg { width: 22px; fill: var(--acc); }
+.logo { display: flex; align-items: center; gap: 0; font-family: var(--fd); font-weight: 400; font-size: 25px; white-space: nowrap; color: var(--ink); text-decoration: none; letter-spacing: -.02em; }
+
 .nav { display: flex; gap: 2px; margin-inline: auto; background: var(--card); padding: 4px; border-radius: 99px; box-shadow: inset 0 0 0 1px var(--line); }
 .nav a { display: flex; align-items: center; gap: 7px; padding: 8px 14px; border-radius: 99px; color: var(--mute); text-decoration: none; font-weight: 700; font-size: 15px; min-height: 42px; transition: background .25s, color .25s; }
 .nav a:hover { color: var(--ink); }
