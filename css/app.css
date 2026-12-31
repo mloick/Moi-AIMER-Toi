@@ -652,3 +652,12 @@ html[data-theme=imprime] .chat { background: var(--card); }
   background: repeating-conic-gradient(#f4ecdc 0 25%, #fffaf0 0 50%) 0 0 / 24px 24px; box-shadow: inset 0 0 0 1.5px var(--line); }
 .dsel { display: grid; grid-template-columns: 1fr 1.6fr 1.2fr; gap: 8px; }
 .dsel select { padding: 10px 8px; }
+
+/* ------------------------------------------------ le cadeau vidéo */
+.k-gift { display: grid; gap: 10px; justify-items: center; text-align: center; padding: 16px 16px 18px; border-radius: 18px; background: linear-gradient(160deg, #2a0f3d, #4b1d6b); color: #fff;
+  box-shadow: 0 0 0 3px #c99a2e, 0 18px 40px rgba(40, 10, 60, .45); }
+.gf-rib { font: 700 13px/1 var(--fb); letter-spacing: .08em; text-transform: uppercase; background: #ff8fb7; color: #2a0f3d; padding: 7px 14px; border-radius: 99px; }
+.k-gift h4 { margin: 0; font: 700 34px/1.05 var(--fh); color: #ffe7b8; }
+.gf-sub { font-size: 15px; color: #e9d8ff; }
+.k-gift video, .k-gift img { width: 100%; border-radius: 12px; background: #000; display: block; }
+.k-gift .btn { background: #c99a2e; color: #1d1508; }
