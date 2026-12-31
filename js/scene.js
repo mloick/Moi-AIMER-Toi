@@ -302,3 +302,72 @@ export function createStudio(host) {
     setActive: view.setActive,
   };
 }
+
+/* ---------------------------------------------------------- portrait (mini-avatar du profil, des messages…) */
+let pr = null;
+const portraits = new Map();
+export function avatarPortrait(cfg, px = 128) {
+  const key = JSON.stringify(cfg) + px;
+  if (portraits.has(key)) return portraits.get(key);
+  if (!webglOk()) return '';
+  if (!pr) {
+    const r = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+    r.toneMapping = THREE.ACESFilmicToneMapping; r.outputColorSpace = THREE.SRGBColorSpace;
+    const scene = new THREE.Scene(), pm = new THREE.PMREMGenerator(r);
+    scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture; scene.environmentIntensity = 0.6; pm.dispose();
+    const key2 = new THREE.DirectionalLight('#fff', 2); key2.position.set(2, 4, 5); scene.add(key2, new THREE.HemisphereLight('#fff', '#cc6688', 0.7));
+    const cam = new THREE.PerspectiveCamera(24, 1, 0.1, 30); cam.position.set(0, 1.45, 3.4); cam.lookAt(0, 1.18, 0);
+    pr = { r, scene, cam };
+  }
+  pr.r.setSize(px, px, false);
+  const a = makeAvatar(cfg); a.rotation.y = 0.25; pr.scene.add(a);
+  pr.r.render(pr.scene, pr.cam);
+  const url = pr.r.domElement.toDataURL('image/png');
+  pr.scene.remove(a); disposeAvatar(a);
+  portraits.set(key, url); return url;
+}
+
+/* ---------------------------------------------------------- le duo : vos deux avatars dans un coin, qui réagissent */
+export function createBuddy(host) {
+  if (!webglOk()) return null;
+  const r = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+  r.setPixelRatio(Math.min(devicePixelRatio, 2)); r.toneMapping = THREE.ACESFilmicToneMapping; r.outputColorSpace = THREE.SRGBColorSpace;
+  r.domElement.setAttribute('aria-hidden', 'true'); host.prepend(r.domElement);
+  const scene = new THREE.Scene(), pm = new THREE.PMREMGenerator(r);
+  scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture; scene.environmentIntensity = 0.55; pm.dispose();
+  const key = new THREE.DirectionalLight('#fff', 1.8); key.position.set(3, 5, 4); scene.add(key, new THREE.HemisphereLight('#fff', '#cc6688', 0.6));
+  const cam = new THREE.PerspectiveCamera(26, 1, 0.1, 30); cam.position.set(0, 1.2, 5.2); cam.lookAt(0, 0.8, 0);
+  const heartTex = canvasTex((g, n) => { g.fillStyle = '#ff3d71'; g.scale(n / 24, n / 24); g.fill(new Path2D('M12 21s-7.5-4.6-9.6-9.2C.9 8.4 3 4.5 6.6 4.5c2.1 0 3.6 1.2 4.4 2.6.8-1.4 2.3-2.6 4.4-2.6 3.6 0 5.7 3.9 4.2 7.3C19.5 16.4 12 21 12 21z')); }, 64);
+  let avs = [], hearts = [], awake = 0, raf = 0, last = 0, on = false, t = 0;
+  const size = () => { const w = host.clientWidth, h = host.clientHeight; if (!w || !h) return; r.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); r.render(scene, cam); };
+  const frame = (now) => {
+    const dt = Math.min((now - last) / 1000, 0.05); last = now; t += dt; awake -= dt;
+    avs.forEach((a, i) => animateAvatar(a, t, dt, { x: i === 0 ? 0.5 : -0.5, y: 0 }, i * 1.3));
+    hearts = hearts.filter((h) => {
+      h.userData.life -= dt; h.position.y += dt * 0.9; h.position.x += Math.sin(t * 4 + h.userData.s) * dt * 0.3;
+      h.material.opacity = Math.min(1, h.userData.life); if (h.userData.life <= 0) { scene.remove(h); h.material.dispose(); return false; } return true;
+    });
+    r.render(scene, cam);
+    if (awake > 0 || hearts.length) raf = requestAnimationFrame(frame); else on = false;
+  };
+  const wake = (sec) => { awake = Math.max(awake, sec); if (!on && !RM.matches) { on = true; last = performance.now(); raf = requestAnimationFrame(frame); } else if (RM.matches) r.render(scene, cam); };
+  new ResizeObserver(size).observe(host);
+  return {
+    set(cfgs) {
+      avs.forEach((a) => { scene.remove(a); disposeAvatar(a); });
+      avs = cfgs.map((c, i) => { const a = makeAvatar(c); a.scale.setScalar(0.82); a.position.x = cfgs.length > 1 ? (i === 0 ? -0.62 : 0.62) : 0; a.rotation.y = cfgs.length > 1 ? (i === 0 ? 0.45 : -0.45) : 0.2; scene.add(a); return a; });
+      wake(1.5);
+    },
+    /* i : quel avatar réagit (0 = moi, 1 = l'autre) ; love : des cœurs s'envolent */
+    react(i = 0, love = true) {
+      const a = avs[Math.min(i, avs.length - 1)]; if (!a) return;
+      cheer(a);
+      if (love) for (let k = 0; k < 5; k++) {
+        const h = new THREE.Sprite(new THREE.SpriteMaterial({ map: heartTex, transparent: true, depthWrite: false }));
+        h.scale.setScalar(0.22 + Math.random() * 0.12); h.position.set(a.position.x + (Math.random() - 0.5) * 0.5, 1.5 + Math.random() * 0.3, 0.3);
+        h.userData = { life: 1.4 + Math.random() * 0.8, s: Math.random() * 6 }; scene.add(h); hearts.push(h);
+      }
+      wake(2.6);
+    },
+  };
+}
