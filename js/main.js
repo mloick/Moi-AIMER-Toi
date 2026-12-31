@@ -52,6 +52,33 @@ const I = {
   copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M4 16V5a1 1 0 0 1 1-1h11"/>',
 };
 const ic = (k, s = 20) => `<svg class="i" viewBox="0 0 24 24" style="width:${s}px;height:${s}px" aria-hidden="true">${I[k]}</svg>`;
+const EMO = ['💖', '😍', '🥰', '✨', '🌸', '🌷', '🌹', '🌻', '💐', '🦋', '🎀', '🎉', '🥂', '🎂', '👑', '💎', '🔥', '💜', '💙', '🐆', '✈️', '🏡', '💸', '📈', '📞', '💬', '🌍', '🫶', '😘', '🙏'];
+// Peindre : un petit atelier, le dessin part sur le board en PNG transparent
+function paintPad() {
+  return new Promise((done) => {
+    const cols = ['#1d1508', '#c99a2e', '#e8173f', '#ff8fb7', '#9d4dff', '#1c58d6', '#45c97f', '#ffffff'];
+    modal('Peindre', `<div class="pad-tools"><div class="pad-cols">${cols.map((c, i) => `<button class="pc" data-c="${c}" style="background:${c}" aria-label="Couleur ${i + 1}" aria-pressed="${i === 1}"></button>`).join('')}</div>
+      <label class="pad-size">Taille <input type="range" min="2" max="28" value="8" id="pSize"></label><button class="btn ghost sm" id="pClr">Effacer</button></div>
+      <canvas class="pad-cv" id="pCv" width="900" height="600"></canvas>
+      <div class="acts" style="margin-top:12px;justify-content:flex-end"><button class="btn" id="pOk">Poser sur le board</button></div>`, (root) => {
+      const cv = $('#pCv', root), g = cv.getContext('2d'); let col = cols[1], drawn = false, last = null;
+      g.lineCap = 'round'; g.lineJoin = 'round';
+      const pt = (e) => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * cv.width / r.width, (e.clientY - r.top) * cv.height / r.height]; };
+      cv.onpointerdown = (e) => { cv.setPointerCapture(e.pointerId); last = pt(e); g.beginPath(); g.fillStyle = col; g.arc(last[0], last[1], $('#pSize').value / 2 * 1.5, 0, 7); g.fill(); drawn = true; };
+      cv.onpointermove = (e) => { if (!last) return; const p = pt(e); g.strokeStyle = col; g.lineWidth = $('#pSize').value * 1.5 * (e.pressure && e.pointerType === 'pen' ? e.pressure * 1.6 : 1); g.beginPath(); g.moveTo(last[0], last[1]); g.lineTo(p[0], p[1]); g.stroke(); last = p; };
+      cv.onpointerup = cv.onpointercancel = () => { last = null; };
+      root.onclick = (e) => {
+        const c = e.target.closest('[data-c]'); if (c) { col = c.dataset.c; root.querySelectorAll('.pc').forEach((x) => x.setAttribute('aria-pressed', x === c)); }
+        if (e.target.closest('#pClr')) { g.clearRect(0, 0, cv.width, cv.height); drawn = false; }
+        if (e.target.closest('#pOk')) {
+          if (!drawn) { closeModal(); return done(null); }
+          cv.toBlob((b) => { closeModal(); done(b ? new File([b], 'dessin.png', { type: 'image/png' }) : null); }, 'image/png');
+        }
+      };
+    });
+    const x = $('#modalX'), prev = x.onclick; x.addEventListener('click', () => done(null), { once: true });
+  });
+}
 const STK = {
   heart: `<svg viewBox="0 0 24 24"><path fill="#ff3d71" d="${HEART}"/><path fill="#fff" opacity=".55" d="M6.5 7.5c1-1 2.6-.8 3.2.2-1.4-.2-2.4.4-3 1.6-.5-.6-.6-1.2-.2-1.8z"/></svg>`,
   star: '<svg viewBox="0 0 24 24"><path fill="#ffd23f" stroke="#e0a800" stroke-width=".8" d="M12 2.5l2.8 6.2 6.7.6-5.1 4.4 1.6 6.6L12 16.8l-6 3.5 1.6-6.6L2.5 9.3l6.7-.6z"/></svg>',
@@ -59,6 +86,14 @@ const STK = {
   flower: '<svg viewBox="0 0 24 24"><g fill="#ff8fb7"><circle cx="12" cy="6" r="4"/><circle cx="18" cy="11" r="4"/><circle cx="15.5" cy="18" r="4"/><circle cx="8.5" cy="18" r="4"/><circle cx="6" cy="11" r="4"/></g><circle cx="12" cy="13" r="3.4" fill="#ffd23f"/></svg>',
   sun: '<svg viewBox="0 0 24 24"><g stroke="#ff9f1c" stroke-width="2" stroke-linecap="round"><path d="M12 1.5v3M12 19.5v3M1.5 12h3M19.5 12h3M4.6 4.6l2.1 2.1M17.3 17.3l2.1 2.1M4.6 19.4l2.1-2.1M17.3 6.7l2.1-2.1"/></g><circle cx="12" cy="12" r="5.5" fill="#ffd23f"/></svg>',
   smile: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#7cdcc0"/><circle cx="8.5" cy="10" r="1.4" fill="#0b3b2c"/><circle cx="15.5" cy="10" r="1.4" fill="#0b3b2c"/><path d="M7.5 14.5c2.5 3 6.5 3 9 0" stroke="#0b3b2c" stroke-width="1.6" fill="none" stroke-linecap="round"/></svg>',
+  tulip: '<svg viewBox="0 0 24 24"><path d="M12 22V12" stroke="#3aa76d" stroke-width="1.8"/><path d="M12 17c-3 0-5-2-6-4 3 0 5 1 6 4zM12 19c3 0 5-2 6-4-3 0-5 1-6 4z" fill="#45c97f"/><path d="M7 4l2.5 3L12 3l2.5 4L17 4v5a5 5 0 0 1-10 0z" fill="#ff5c8a"/></svg>',
+  rose: '<svg viewBox="0 0 24 24"><path d="M12 23v-9" stroke="#2f8f5b" stroke-width="1.8"/><path d="M12 18c-2.5-.5-4-2-4.5-3.5 2.5 0 4 1 4.5 3.5z" fill="#45c97f"/><circle cx="12" cy="8.5" r="6" fill="#d61f4f"/><path d="M12 5.5c2 0 3 1.4 2.6 3-.4 1.7-2.6 2.2-3.8 1.1-1-.9-.4-2.4.9-2.3" fill="none" stroke="#8f0d2f" stroke-width="1.2" stroke-linecap="round"/><path d="M6.5 9c.8 3 3 4.6 5.5 4.6S16.7 12 17.5 9" fill="none" stroke="#8f0d2f" stroke-width="1"/></svg>',
+  daisy: '<svg viewBox="0 0 24 24"><g fill="#fff" stroke="#e8dcc0" stroke-width=".5">' + [0, 45, 90, 135, 180, 225, 270, 315].map((a) => `<ellipse cx="12" cy="5.5" rx="2.4" ry="4.2" transform="rotate(${a} 12 12)"/>`).join('') + '</g><circle cx="12" cy="12" r="3.2" fill="#ffc83d"/></svg>',
+  butterfly: '<svg viewBox="0 0 24 24"><path d="M12 7c-2-4-9-5-9 0 0 3 3 5 8 5-4 1-6 3-5 6 1 2 5 1 6-4 1 5 5 6 6 4 1-3-1-5-5-6 5 0 8-2 8-5 0-5-7-4-9 0z" fill="#9d4dff"/><path d="M12 6v13" stroke="#2a1745" stroke-width="1.4" stroke-linecap="round"/><circle cx="7" cy="8" r="1.4" fill="#ffd6ff"/><circle cx="17" cy="8" r="1.4" fill="#ffd6ff"/></svg>',
+  bow: '<svg viewBox="0 0 24 24"><path d="M12 11C9 6 3 5 3 9s6 4 9 2zM12 11c3-5 9-6 9-2s-6 4-9 2z" fill="#ff8fb7"/><path d="M11 12l-3 8 2.5-1 1 2 1.5-8zM13 12l3 8-2.5-1-1 2-1.5-8z" fill="#ff6a9a"/><circle cx="12" cy="11" r="2" fill="#e8467c"/></svg>',
+  cake: '<svg viewBox="0 0 24 24"><rect x="4" y="12" width="16" height="8" rx="2" fill="#ffd9e4"/><path d="M4 15c2 1.5 4 1.5 6 0s4-1.5 6 0 4 1.5 4 0" fill="none" stroke="#ff6a9a" stroke-width="1.4"/><rect x="11" y="6" width="2" height="6" rx="1" fill="#7cb7ff"/><path d="M12 2.5c1.4 1.5 1.4 3 0 3.6-1.4-.6-1.4-2.1 0-3.6z" fill="#ffb020"/></svg>',
+  plane: '<svg viewBox="0 0 24 24"><path d="M2 13l20-8-6 16-4-6z" fill="#1c58d6"/><path d="M12 15l10-10-14 8z" fill="#7fb2ff"/></svg>',
+  leopard: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10.5" fill="#e3b867"/><g fill="none" stroke="#3a2208" stroke-width="1.6" stroke-linecap="round"><path d="M6 7c1-1.5 3-1 3 .5"/><path d="M14 5.5c1.5-.6 3 .5 2.5 2"/><path d="M5.5 14c.5-1.5 2.5-1.5 3 0"/><path d="M13 12c1-1.2 3-.8 3 .8"/><path d="M9 18c1-1 2.6-.6 2.6.8"/><path d="M16 17c1-.8 2.4-.2 2 1"/></g></svg>'
 };
 const GRADS = ['linear-gradient(160deg,#ff9a8b,#ff6a88 45%,#ff99ac)', 'linear-gradient(170deg,#2b5876,#4e4376)', 'linear-gradient(180deg,#f6d365,#fda085)', 'linear-gradient(160deg,#84fab0,#8fd3f4)', 'linear-gradient(180deg,#0f2027,#2c5364)', 'linear-gradient(160deg,#a18cd1,#fbc2eb)', 'linear-gradient(180deg,#fccb90,#d57eeb)'];
 const NOTE_COLORS = ['jaune', 'rose', 'lilas', 'menthe'];
@@ -488,10 +523,13 @@ async function openBoard(id, boards, paintTabs) {
       <button data-add="note">${ic('note')}<span>Post-it</span></button>
       <button data-add="goals">${ic('list')}<span>Objectifs</span></button>
       <button data-add="polaroid">${ic('polaroid')}<span>Polaroid</span></button>
-      <button data-add="sticker">${ic('star')}<span>Sticker</span></button>
+      <button data-add="sticker">${ic('star')}<span>Stickers & fleurs</span></button>
+      <button data-add="emoji"><span aria-hidden="true" style="font-size:18px">😍</span><span>Emojis</span></button>
+      <button data-add="paint">${ic('edit')}<span>Peindre</span></button>
       <span class="sep"></span>
       ${mine && !board.surprise ? `<button class="lockbtn" id="lockBtn" aria-pressed="${board.locked}">${ic(board.locked ? 'lock' : 'unlock')}<span>${board.locked ? 'Verrouillé' : 'Verrouiller'}</span></button>` : ''}
       <form class="pinform" id="pinform" hidden><input name="url" type="url" inputmode="url" placeholder="Colle le lien d'une épingle (pinterest.fr/pin/… ou pin.it/…)" aria-label="Lien Pinterest"><button class="btn sm" type="submit">Ajouter</button></form>
+      <div class="stickers emojis" id="emojis" hidden>${EMO.map((k) => `<button class="iconbtn" data-emo="${k}">${k}</button>`).join('')}</div>
       <div class="stickers" id="stickers" hidden>${Object.keys(STK).map((k) => `<button class="iconbtn" data-stk="${k}" aria-label="Sticker ${k}">${STK[k]}</button>`).join('')}</div>
     </div>` : ''}
     <div class="boardwrap" id="bwrap"><div class="boardsize" id="bsize"><div class="board" id="board"></div></div></div>
@@ -519,7 +557,8 @@ async function openBoard(id, boards, paintTabs) {
     let inner = '';
     const src = it.image_url || (/^https:\/\//.test(d.src || '') ? d.src : '');
     switch (it.kind) {
-      case 'image': inner = `<div class="k-photo">${src ? `<img src="${esc(src)}" alt="" loading="lazy">` : `<div style="aspect-ratio:4/3;background:${g}"></div>`}${it.content || edit ? `<p data-f="content"${ed}>${esc(it.content)}</p>` : ''}</div>`; break;
+      case 'image': if (d.draw) { inner = `<div class="k-draw">${src ? `<img src="${esc(src)}" alt="Dessin" loading="lazy" draggable="false">` : ''}</div>`; break; }
+        inner = `<div class="k-photo">${src ? `<img src="${esc(src)}" alt="" loading="lazy">` : `<div style="aspect-ratio:4/3;background:${g}"></div>`}${it.content || edit ? `<p data-f="content"${ed}>${esc(it.content)}</p>` : ''}</div>`; break;
       case 'pin': inner = `<div class="k-pin"><div class="img" style="--g:${g}">${src ? `<img src="${esc(src)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : '<div style="height:200px"></div>'}</div><p data-f="content"${ed}>${esc(it.content)}</p>${/^https:\/\//.test(d.url || '') ? `<a href="${esc(d.url)}" target="_blank" rel="noopener">${ic('pin', 12)}Voir sur Pinterest</a>` : `<a>${ic('pin', 12)}Pinterest</a>`}</div>`; break;
       case 'polaroid': inner = `<div class="k-pol"><div class="img" style="--g:${g}">${src ? `<img src="${esc(src)}" alt="" loading="lazy">` : ''}</div><p data-f="content"${ed}>${esc(it.content)}</p></div>`; break;
       case 'carnet': inner = `<div class="k-carnet"><h4 data-f="data.title"${ed}>${esc(d.title || 'Page')}</h4><div data-f="content"${ed}>${esc(it.content)}</div></div>`; break;
@@ -613,12 +652,15 @@ async function openBoard(id, boards, paintTabs) {
     } catch (x) { toast(x.message); }
   };
   $('#tools').addEventListener('click', async (e) => {
-    const b = e.target.closest('[data-add]'), s = e.target.closest('[data-stk]');
+    const b = e.target.closest('[data-add]'), s = e.target.closest('[data-stk]'), em = e.target.closest('[data-emo]');
+    if (em) { $('#emojis').hidden = true; return add({ kind: 'sticker', content: em.dataset.emo, w: 80, rot: Math.round(rnd(-15, 15)) }); }
     if (s) { $('#stickers').hidden = true; return add({ kind: 'sticker', content: s.dataset.stk, w: 96, rot: Math.round(rnd(-15, 15)) }); }
     if (!b) return;
     const k = b.dataset.add, grad = Math.floor(rnd(0, GRADS.length));
     if (k === 'pin') { $('#pinform').hidden = !$('#pinform').hidden; $('#stickers').hidden = true; if (!$('#pinform').hidden) $('#pinform').url.focus(); return; }
-    if (k === 'sticker') { $('#stickers').hidden = !$('#stickers').hidden; $('#pinform').hidden = true; return; }
+    if (k === 'sticker') { $('#stickers').hidden = !$('#stickers').hidden; $('#pinform').hidden = true; $('#emojis').hidden = true; return; }
+    if (k === 'emoji') { $('#emojis').hidden = !$('#emojis').hidden; $('#pinform').hidden = true; $('#stickers').hidden = true; return; }
+    if (k === 'paint') { const f = await paintPad(); if (f) add({ kind: 'image', content: '', w: 340, data: { draw: true } }, f); return; }
     if (k === 'image') { const f = await filePick(); if (f) add({ kind: 'image', content: '', w: 280 }, f); return; }
     if (k === 'polaroid') { const f = await filePick(); add({ kind: 'polaroid', content: 'Légende', w: 230, data: { grad } }, f || undefined); return; }
     if (k === 'carnet') return add({ kind: 'carnet', content: 'Écris ici…', w: 320, data: { title: 'Nouvelle page' } });
