@@ -13,20 +13,22 @@ export const LANGS = ["je t'aime", 'I love you', 'te quiero', 'ti amo', 'ich lie
   "t'aime fort", 'ndagukunda', 'nagligivaget', 'ua here vau ia oe', "mwen renmen w", 'ana bahebak', 'ani ohev otach', 'dua te', 'obicham te'];
 
 /* ---------------------------------------------------------- avatars */
-export const SKIN = ['#ffdcc4', '#f1c09e', '#d99b72', '#a86a45', '#6e4228'];
+export const SKIN = ['#ffdcc4', '#f1c09e', '#d99b72', '#a86a45', '#6e4228', '#4f2e1c'];
 export const HAIRC = ['#1f1412', '#4a2a1a', '#9a5a2c', '#e3c07a', '#ff8fb7', '#8f7bff'];
-export const OUTC = ['#e8173f', '#ff8fb7', '#7b5cff', '#7cdcc0', '#ffd23f', '#f5f5f5', '#1d1d2b'];
+export const OUTC = ['#e8173f', '#ff8fb7', '#7b5cff', '#7cdcc0', '#ffd23f', '#f5f5f5', '#1d1d2b', '#6b2f22', '#1c58d6'];
 export const OPTS = [
   { k: 'skin', l: 'Peau', sw: SKIN },
-  { k: 'hair', l: 'Coiffure', ch: [['court', 'Court'], ['long', 'Long'], ['chignon', 'Chignon'], ['boucles', 'Bouclé']] },
+  { k: 'hair', l: 'Coiffure', ch: [['court', 'Court'], ['long', 'Long'], ['chignon', 'Chignon'], ['boucles', 'Bouclé'], ['afro', 'Afro court'], ['volume', 'Boucles volume']] },
   { k: 'hairC', l: 'Couleur des cheveux', sw: HAIRC },
-  { k: 'out', l: 'Tenue', ch: [['sweat', 'Sweat'], ['robe', 'Robe'], ['tee', 'T-shirt']] },
+  { k: 'out', l: 'Tenue', ch: [['sweat', 'Sweat'], ['robe', 'Robe'], ['tee', 'T-shirt'], ['leopard', 'Chemise léopard']] },
   { k: 'outC', l: 'Couleur de la tenue', sw: OUTC },
   { k: 'acc', l: 'Accessoire', ch: [['aucun', 'Aucun'], ['bonnet', 'Bonnet'], ['lunettes', 'Lunettes'], ['fleurs', 'Couronne de fleurs'], ['casquette', 'Casquette']] },
+  { k: 'face', l: 'Barbe', ch: [['aucun', 'Aucune'], ['bouc', 'Bouc et moustache']] },
+  { k: 'bijou', l: 'Bijou', ch: [['aucun', 'Aucun'], ['chaine', 'Chaîne argentée'], ['bracelet', 'Bracelet doré'], ['les2', 'Chaîne et bracelet']] },
 ];
 export const AV_DEFAULT = [
-  { skin: SKIN[1], hair: 'court', hairC: HAIRC[0], out: 'sweat', outC: OUTC[2], acc: 'casquette' },
-  { skin: SKIN[1], hair: 'long', hairC: HAIRC[1], out: 'robe', outC: OUTC[0], acc: 'fleurs' },
+  { skin: SKIN[4], hair: 'afro', hairC: HAIRC[0], out: 'tee', outC: OUTC[7], acc: 'aucun', face: 'bouc', bijou: 'chaine' },
+  { skin: SKIN[4], hair: 'volume', hairC: HAIRC[0], out: 'leopard', outC: OUTC[5], acc: 'aucun', face: 'aucun', bijou: 'bracelet' },
 ];
 export function cleanAvatar(a, i) {
   const d = AV_DEFAULT[i % 2], out = { ...d };
@@ -41,8 +43,23 @@ const mat = (c, o = {}) => new THREE.MeshStandardMaterial(Object.assign({ color:
 const G = {}; // géométries partagées entre tous les avatars
 const geo = (k, f) => G[k] || (G[k] = f());
 
+// imprimé léopard dessiné une fois sur un canvas, partagé par toutes les tenues léopard
+let LEO = null;
+function leoTex() {
+  if (LEO) return LEO;
+  const cv = document.createElement('canvas'); cv.width = cv.height = 256; const g = cv.getContext('2d');
+  g.fillStyle = '#f3efe6'; g.fillRect(0, 0, 256, 256); g.lineCap = 'round';
+  let sd = 7; const r = () => ((sd = (sd * 9301 + 49297) % 233280) / 233280);
+  for (let i = 0; i < 46; i++) {
+    const x = r() * 256, y = r() * 256, rr = 11 + r() * 9;
+    g.fillStyle = '#b9853f'; g.beginPath(); g.ellipse(x, y, rr * 0.6, rr * 0.45, r() * 3, 0, 7); g.fill();
+    g.strokeStyle = '#1b120a'; g.lineWidth = 5 + r() * 3; g.beginPath(); g.arc(x, y, rr, r() * 6, r() * 6 + 3.6); g.stroke();
+  }
+  LEO = new THREE.CanvasTexture(cv); LEO.colorSpace = THREE.SRGBColorSpace; LEO.wrapS = LEO.wrapT = THREE.RepeatWrapping; LEO.repeat.set(1.5, 1.5);
+  return LEO;
+}
 export function makeAvatar(c) {
-  const g = new THREE.Group(), skin = mat(c.skin), hair = mat(c.hairC, { roughness: 0.7 }), out = mat(c.outC), dark = mat('#1a1020', { roughness: 0.3 });
+  const g = new THREE.Group(), skin = mat(c.skin), hair = mat(c.hairC, { roughness: 0.7 }), out = c.out === 'leopard' ? mat('#ffffff', { map: leoTex(), roughness: 0.6 }) : mat(c.outC), dark = mat('#1a1020', { roughness: 0.3 });
   const body = new THREE.Group(); g.add(body);
   const legM = mat(c.out === 'robe' ? c.skin : '#2a2a44'), shoeM = mat('#ffffff');
   for (const s of [-1, 1]) {
@@ -63,7 +80,8 @@ export function makeAvatar(c) {
   const arms = [];
   for (const s of [-1, 1]) {
     const p = new THREE.Group(); p.position.set(s * 0.33, 0.82, 0);
-    const a = new THREE.Mesh(geo('arm', () => new THREE.CapsuleGeometry(0.085, 0.3, 4, 10)), c.out === 'sweat' ? out : skin); a.position.y = -0.2; p.add(a);
+    const a = new THREE.Mesh(geo('arm', () => new THREE.CapsuleGeometry(0.085, 0.3, 4, 10)), c.out === 'sweat' || c.out === 'leopard' ? out : skin); a.position.y = -0.2; p.add(a);
+    if (s === -1 && (c.bijou === 'bracelet' || c.bijou === 'les2')) { const br = new THREE.Mesh(geo('bracelet', () => new THREE.TorusGeometry(0.095, 0.022, 8, 20)), mat('#e2b33c', { metalness: 0.9, roughness: 0.25 })); br.rotation.x = Math.PI / 2; br.position.y = -0.33; p.add(br); }
     const hnd = new THREE.Mesh(geo('hand', () => new THREE.SphereGeometry(0.09, 14, 10)), skin); hnd.position.y = -0.4; p.add(hnd);
     p.rotation.z = s * 0.25; body.add(p); arms.push(p);
   }
@@ -87,6 +105,36 @@ export function makeAvatar(c) {
       if (b.position.z > 0.25 && b.position.y < 0.25) continue;
       head.add(b);
     }
+  }
+  if (c.hair === 'afro') {
+    for (let i = 0; i < 46; i++) {
+      const y = 1 - (i + 0.5) / 46, ang = i * 2.4, rad = Math.sqrt(1 - y * y);
+      if (y < 0.05) continue;
+      const b = new THREE.Mesh(geo('afroc', () => new THREE.SphereGeometry(0.1, 10, 8)), hair);
+      b.position.set(Math.cos(ang) * rad * 0.44, 0.1 + y * 0.36, Math.sin(ang) * rad * 0.42 - 0.04);
+      if (b.position.z > 0.28 && b.position.y < 0.3) continue;
+      head.add(b);
+    }
+  }
+  if (c.hair === 'volume') {
+    for (let i = 0; i < 70; i++) {
+      const y = 1 - (i + 0.5) / 70 * 1.7, ang = i * 2.4, rad = Math.sqrt(Math.max(0, 1 - Math.min(1, y * y)));
+      const b = new THREE.Mesh(geo('volc', () => new THREE.SphereGeometry(0.13, 10, 8)), hair);
+      b.position.set(Math.cos(ang) * (0.45 + rad * 0.12), 0.12 + y * 0.42, Math.sin(ang) * (0.42 + rad * 0.1) - 0.1);
+      if (b.position.z > 0.2 && b.position.y < 0.32) continue;
+      head.add(b);
+    }
+    for (const x of [-0.16, 0, 0.16]) { const f = new THREE.Mesh(geo('bang', () => new THREE.SphereGeometry(0.1, 10, 8)), hair); f.scale.set(1.1, 0.8, 0.8); f.position.set(x, 0.33, 0.3); head.add(f); }
+  }
+  if (c.face === 'bouc') {
+    const fm = mat(c.hairC === '#1f1412' ? '#120c0a' : c.hairC, { roughness: 0.8 });
+    const gt = new THREE.Mesh(geo('goatee', () => new THREE.SphereGeometry(0.075, 12, 10)), fm); gt.scale.set(1, 0.8, 0.6); gt.position.set(0, -0.3, 0.33); head.add(gt);
+    const ms = new THREE.Mesh(geo('stache', () => new THREE.CapsuleGeometry(0.014, 0.13, 4, 8)), fm); ms.rotation.z = Math.PI / 2; ms.position.set(0, -0.05, 0.405); head.add(ms);
+  }
+  if (c.bijou === 'chaine' || c.bijou === 'les2') {
+    const cm = mat('#d7dbe0', { metalness: 1, roughness: 0.2 });
+    const ch = new THREE.Mesh(geo('chain', () => new THREE.TorusGeometry(0.17, 0.012, 6, 32, Math.PI)), cm); ch.rotation.set(Math.PI / 2 + 0.6, 0, Math.PI); ch.position.set(0, 0.9, 0.12); body.add(ch);
+    const pd = new THREE.Mesh(geo('pend', () => new THREE.OctahedronGeometry(0.035)), cm); pd.position.set(0, 0.8, 0.29); body.add(pd);
   }
   if (c.hair === 'court') { const f = new THREE.Mesh(geo('fringe', () => new THREE.SphereGeometry(0.16, 16, 12)), hair); f.scale.set(1.6, 0.6, 0.8); f.position.set(0.08, 0.3, 0.3); f.rotation.z = -0.3; head.add(f); }
   if (c.acc === 'bonnet') {
