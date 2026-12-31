@@ -52,6 +52,26 @@ const I = {
   copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M4 16V5a1 1 0 0 1 1-1h11"/>',
 };
 const ic = (k, s = 20) => `<svg class="i" viewBox="0 0 24 24" style="width:${s}px;height:${s}px" aria-hidden="true">${I[k]}</svg>`;
+// Le cadeau vidéo : un titre, une courte vidéo (ou une image), et un lien
+function giftForm() {
+  return new Promise((done) => {
+    modal('Un cadeau vidéo', `<form class="form" id="gfF"><p class="muted">Il apparaît sur la surprise, caché jusqu'à son ouverture, avec la vidéo qu'elle peut lancer.</p>
+      <label>Titre<input name="title" maxlength="80" required placeholder="Ex. : Ton site, rien que pour ta marque"></label>
+      <label>Sous-titre <small>(facultatif)</small><input name="sub" maxlength="120" placeholder="Ex. : en ligne pour la Saint-Valentin"></label>
+      <label>Vidéo <small>(mp4 ou mov, 50 Mo maximum)</small><input name="video" type="file" accept="video/mp4,video/webm,video/quicktime"></label>
+      <label>Image d'affiche <small>(facultatif)</small><input name="poster" type="file" accept="image/*"></label>
+      <label>Lien vers la maquette <small>(facultatif)</small><input name="url" type="url" inputmode="url" placeholder="https://…"></label>
+      <button class="btn">Poser le cadeau</button></form>`, (root) => {
+      $('#gfF', root).onsubmit = (e) => {
+        e.preventDefault(); const f = e.currentTarget;
+        const video = f.video.files[0] || null, poster = f.poster.files[0] || null, url = f.url.value.trim();
+        if (!video && !poster && !url) { toast('Ajoute une vidéo, une image ou un lien'); return; }
+        closeModal(); done({ title: f.title.value.trim(), sub: f.sub.value.trim(), url, video, poster });
+      };
+    });
+    $('#modalX').addEventListener('click', () => done(null), { once: true });
+  });
+}
 const EMO = ['💖', '😍', '🥰', '✨', '🌸', '🌷', '🌹', '🌻', '💐', '🦋', '🎀', '🎉', '🥂', '🎂', '👑', '💎', '🔥', '💜', '💙', '🐆', '✈️', '🏡', '💸', '📈', '📞', '💬', '🌍', '🫶', '😘', '🙏'];
 // Peindre : un petit atelier, le dessin part sur le board en PNG transparent
 function paintPad() {
@@ -544,6 +564,7 @@ async function openBoard(id, boards, paintTabs) {
       <button data-add="sticker">${ic('star')}<span>Stickers & fleurs</span></button>
       <button data-add="emoji"><span aria-hidden="true" style="font-size:18px">😍</span><span>Emojis</span></button>
       <button data-add="paint">${ic('edit')}<span>Peindre</span></button>
+      ${mine && board.surprise ? `<button data-add="gift"><span aria-hidden="true" style="font-size:18px">🎁</span><span>Cadeau vidéo</span></button>` : ''}
       <span class="sep"></span>
       ${mine && !board.surprise ? `<button class="lockbtn" id="lockBtn" aria-pressed="${board.locked}">${ic(board.locked ? 'lock' : 'unlock')}<span>${board.locked ? 'Verrouillé' : 'Verrouiller'}</span></button>` : ''}
       <form class="pinform" id="pinform" hidden><input name="url" type="url" inputmode="url" placeholder="Colle le lien d'une épingle (pinterest.fr/pin/… ou pin.it/…)" aria-label="Lien Pinterest"><button class="btn sm" type="submit">Ajouter</button></form>
@@ -575,7 +596,14 @@ async function openBoard(id, boards, paintTabs) {
     let inner = '';
     const src = it.image_url || (/^https:\/\//.test(d.src || '') ? d.src : '');
     switch (it.kind) {
-      case 'image': if (d.draw) { inner = `<div class="k-draw">${src ? `<img src="${esc(src)}" alt="Dessin" loading="lazy" draggable="false">` : ''}</div>`; break; }
+      case 'image': if (d.gift) {
+        const link = /^https:\/\//.test(d.url || '') ? d.url : '';
+        inner = `<div class="k-gift"><div class="gf-rib">🎁 Un cadeau pour toi</div><h4>${esc(d.title || 'Ton cadeau')}</h4>${d.sub ? `<p class="gf-sub">${esc(d.sub)}</p>` : ''}
+          ${it.video_url ? `<video src="${esc(it.video_url)}" ${src ? `poster="${esc(src)}"` : ''} controls playsinline preload="metadata"></video>` : src ? `<img src="${esc(src)}" alt="" draggable="false">` : ''}
+          ${link ? `<a class="btn sm" href="${esc(link)}" target="_blank" rel="noopener">Voir la maquette</a>` : ''}</div>`;
+        break;
+      }
+      if (d.draw) { inner = `<div class="k-draw">${src ? `<img src="${esc(src)}" alt="Dessin" loading="lazy" draggable="false">` : ''}</div>`; break; }
         inner = `<div class="k-photo">${src ? `<img src="${esc(src)}" alt="" loading="lazy">` : `<div style="aspect-ratio:4/3;background:${g}"></div>`}${it.content || edit ? `<p data-f="content"${ed}>${esc(it.content)}</p>` : ''}</div>`; break;
       case 'pin': inner = `<div class="k-pin"><div class="img" style="--g:${g}">${src ? `<img src="${esc(src)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : '<div style="height:200px"></div>'}</div><p data-f="content"${ed}>${esc(it.content)}</p>${/^https:\/\//.test(d.url || '') ? `<a href="${esc(d.url)}" target="_blank" rel="noopener">${ic('pin', 12)}Voir sur Pinterest</a>` : `<a>${ic('pin', 12)}Pinterest</a>`}</div>`; break;
       case 'polaroid': inner = `<div class="k-pol"><div class="img" style="--g:${g}">${src ? `<img src="${esc(src)}" alt="" loading="lazy">` : ''}</div><p data-f="content"${ed}>${esc(it.content)}</p></div>`; break;
@@ -600,7 +628,7 @@ async function openBoard(id, boards, paintTabs) {
   let drag = null;
   el.addEventListener('pointerdown', (e) => {
     const n = e.target.closest('.it'); if (!n) return;
-    if (e.target.closest('input,button,a,[contenteditable=true]')) return;
+    if (e.target.closest('input,button,a,video,[contenteditable=true]')) return;
     const it = find(n);
     drag = { n, it, sx: e.clientX, sy: e.clientY, ox: it.x, oy: it.y, moved: false, target: e.target };
     n.setPointerCapture(e.pointerId);
@@ -661,9 +689,10 @@ async function openBoard(id, boards, paintTabs) {
     const vx = wrap.scrollLeft / scale, vw = Math.min(BW, wrap.clientWidth / scale);
     return { x: Math.round(Math.max(10, Math.min(BW - w - 10, vx + rnd(0.15, 0.6) * vw))), y: Math.round(rnd(40, BH - 320)), rot: +rnd(-5, 5).toFixed(1) };
   };
-  const add = async (fields, file) => {
+  const add = async (fields, file, video) => {
     try {
-      const it = await DB.boards.addItem(id, { ...spot(fields.w), ...fields }, file);
+      if (video) toast('Envoi de la vidéo…');
+      const it = await DB.boards.addItem(id, { ...spot(fields.w), ...fields }, file, video);
       react(0, 'Ajouté au board ✨');
       list.push(it); topZ = Math.max(topZ, it.z || 0); render(); $('#bempty') && $('#bempty').remove(); toast('Ajouté au board');
       const n = $(`.it[data-id="${it.id}"]`, el); n && n.animate && !RM.matches && n.animate([{ transform: `rotate(${it.rot}deg) scale(.6)`, opacity: 0 }, { transform: `rotate(${it.rot}deg) scale(1)`, opacity: 1 }], { duration: 380, easing: 'cubic-bezier(.2,.8,.2,1)' });
@@ -678,6 +707,7 @@ async function openBoard(id, boards, paintTabs) {
     if (k === 'pin') { $('#pinform').hidden = !$('#pinform').hidden; $('#stickers').hidden = true; if (!$('#pinform').hidden) $('#pinform').url.focus(); return; }
     if (k === 'sticker') { $('#stickers').hidden = !$('#stickers').hidden; $('#pinform').hidden = true; $('#emojis').hidden = true; return; }
     if (k === 'emoji') { $('#emojis').hidden = !$('#emojis').hidden; $('#pinform').hidden = true; $('#stickers').hidden = true; return; }
+    if (k === 'gift') { const g = await giftForm(); if (g) add({ kind: 'image', content: '', w: 420, rot: 0, data: { gift: true, title: g.title, sub: g.sub, url: g.url } }, g.poster, g.video); return; }
     if (k === 'paint') { const f = await paintPad(); if (f) add({ kind: 'image', content: '', w: 340, data: { draw: true } }, f); return; }
     if (k === 'image') { const f = await filePick(); if (f) add({ kind: 'image', content: '', w: 280 }, f); return; }
     if (k === 'polaroid') { const f = await filePick(); add({ kind: 'polaroid', content: 'Légende', w: 230, data: { grad } }, f || undefined); return; }

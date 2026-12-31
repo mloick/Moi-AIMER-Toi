@@ -60,6 +60,13 @@ function boardView(b, me) {
       check(await sb.storage.from('media').upload(path, blob, { contentType: blob.type || 'image/jpeg', cacheControl: '31536000' }));
       return path;
     }
+    async function uploadVideo(file) {
+      if (file.size > 50 * 1024 * 1024) throw new Error('Vidéo trop lourde (50 Mo maximum)');
+      const ext = file.type === 'video/webm' ? 'webm' : file.type === 'video/quicktime' ? 'mov' : 'mp4';
+      const path = `${uid}/${rand()}.${ext}`;
+      check(await sb.storage.from('media').upload(path, file, { contentType: file.type || 'video/mp4', cacheControl: '31536000' }));
+      return path;
+    }
     async function removeFile(path) {
       if (path) await sb.storage.from('media').remove([path]);
     }
@@ -237,6 +244,8 @@ function boardView(b, me) {
           if (v.hidden) return { board: v, items: [] };
           const items = check(await sb.from('board_items').select('*').eq('board_id', id).order('z').order('id'));
           await withUrls(items, 'image', 'image_url');
+          const vids = items.filter((i) => i.data && i.data.video);
+          if (vids.length) { const get = await sign(vids.map((i) => i.data.video)); vids.forEach((i) => { i.video_url = get(i.data.video); }); }
           return { board: v, items };
         },
         async surprise(title) {
@@ -247,11 +256,13 @@ function boardView(b, me) {
         async update(id, fields) {
           return check(await sb.from('boards').update(fields).eq('id', id).select().single());
         },
-        async addItem(boardId, data, file) {
+        async addItem(boardId, data, file, video) {
+          if (video) data = { ...data, data: { ...(data.data || {}), video: await uploadVideo(video) } };
           const image = file ? await upload(file, 1400) : null;
           const { data: top } = await sb.from('board_items').select('z').eq('board_id', boardId).order('z', { ascending: false }).limit(1);
           const z = ((top && top[0] && top[0].z) || 0) + 1;
           const row = check(await sb.from('board_items').insert({ ...data, board_id: boardId, image, z }).select().single());
+          if (row.data && row.data.video) { const get = await sign([row.data.video]); row.video_url = get(row.data.video); }
           return (await withUrls([row], 'image', 'image_url'))[0];
         },
         async updateItem(id, fields) {
@@ -444,7 +455,7 @@ function boardView(b, me) {
           if (!b) throw new Error('Tableau introuvable');
           const v = boardView(b, uid());
           if (v.hidden) return wait({ board: v, items: [] });
-          const items = st.items.filter((i) => i.board_id === b.id).sort((a, c) => a.z - c.z || a.id - c.id).map((i) => ({ ...i, image_url: url(i.image) }));
+          const items = st.items.filter((i) => i.board_id === b.id).sort((a, c) => a.z - c.z || a.id - c.id).map((i) => ({ ...i, image_url: url(i.image), video_url: i._v }));
           return wait({ board: v, items });
         },
         async surprise(title) {
@@ -461,12 +472,13 @@ function boardView(b, me) {
           save();
           return wait(b);
         },
-        async addItem(boardId, data, file) {
+        async addItem(boardId, data, file, video) {
+          if (video) data = { ...data, data: { ...(data.data || {}), video: 'demo' }, _v: URL.createObjectURL(video) };
           const z = Math.max(0, ...st.items.filter((i) => i.board_id === boardId).map((i) => i.z)) + 1;
           const it = { id: nextId(), board_id: boardId, content: '', data: {}, x: 100, y: 100, w: 240, rot: 0, color: 'rose', done: false,
             ...data, image: file ? await store(file, 1400) : null, z, author_id: uid(), created_at: now() };
           st.items.push(it); save();
-          return wait({ ...it, image_url: url(it.image) });
+          return wait({ ...it, image_url: url(it.image), video_url: it._v });
         },
         async updateItem(id, fields) { Object.assign(st.items.find((i) => i.id === id), fields); save(); return wait(); },
         async deleteItem(item) { st.items = st.items.filter((i) => i.id !== item.id); save(); return wait(); },
