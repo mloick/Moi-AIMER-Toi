@@ -1,6 +1,14 @@
 /* Couche de données : Supabase en vrai, ou une démo locale (localStorage)
    tant que le projet Supabase n'est pas configuré. Les deux exposent
    exactement les mêmes fonctions, utilisées par le reste du site. */
+
+// Un tableau surprise reste caché pour l'autre jusqu'à reveal_at, puis devient commun.
+const REVEAL = '2027-01-01T00:00:00+01:00';
+function boardView(b, me) {
+  const mine = b.owner_id === me, revealed = !!b.reveal_at && Date.parse(b.reveal_at) <= Date.now();
+  const hidden = !mine && b.owner_id != null && (b.reveal_at ? !revealed : b.locked);
+  return { ...b, mine, revealed, hidden, surprise: !!b.reveal_at, can_view: !hidden, can_edit: b.owner_id == null || mine || revealed };
+}
 (function () {
   'use strict';
 
@@ -187,6 +195,13 @@
         async send(body) { return check(await sb.from('messages').insert({ body }).select().single()); },
         async markRead() { await sb.from('messages').update({ read_at: new Date().toISOString() }).is('read_at', null).neq('from_id', uid); },
       },
+      disquettes: {
+        async mine() { return check(await sb.from('disquettes').select('*').eq('from_id', uid).order('show_at', { ascending: false }).limit(60)); },
+        async received() { return check(await sb.from('disquettes').select('*').eq('to_id', uid).lte('show_at', new Date().toISOString()).order('show_at', { ascending: false }).limit(60)); },
+        async add(d) { return check(await sb.from('disquettes').insert({ to_id: d.to_id, body: d.body, show_at: d.show_at }).select().single()); },
+        async seen(id) { await sb.from('disquettes').update({ seen_at: new Date().toISOString() }).eq('id', id).is('seen_at', null); },
+        async remove(id) { check(await sb.from('disquettes').delete().eq('id', id)); },
+      },
       notifs: {
         async list() { return check(await sb.from('notifications').select('*').order('id', { ascending: false }).limit(40)); },
         async markAllRead() { await sb.from('notifications').update({ read_at: new Date().toISOString() }).is('read_at', null); },
@@ -210,22 +225,24 @@
           const items = check(await sb.from('board_items').select('board_id, image, z').order('z', { ascending: false }));
           const get = await sign(items.map((i) => i.image));
           return boards.map((b) => {
-            const mine = b.owner_id === uid;
-            const canView = b.owner_id == null || mine || !b.locked;
-            const its = items.filter((i) => i.board_id === b.id);
-            return { ...b, mine, can_view: canView, can_edit: b.owner_id == null || mine,
-              count: canView ? its.length : null,
-              preview: canView ? its.filter((i) => i.image).slice(0, 4).map((i) => get(i.image)) : [] };
+            const v = boardView(b, uid), its = items.filter((i) => i.board_id === b.id);
+            return { ...v, count: v.can_view ? its.length : null,
+              preview: v.can_view ? its.filter((i) => i.image).slice(0, 4).map((i) => get(i.image)) : [] };
           }).sort((a, b) => (a.owner_id == null ? -1 : b.owner_id == null ? 1 : a.mine ? -1 : b.mine ? 1 : 0));
         },
         async get(id) {
           const b = check(await sb.from('boards').select('*').eq('id', id).maybeSingle());
           if (!b) throw new Error('Tableau introuvable');
-          const mine = b.owner_id === uid;
-          if (b.locked && !mine && b.owner_id != null) throw Object.assign(new Error('Verrouillé'), { locked: true, board: b });
+          const v = boardView(b, uid);
+          if (v.hidden) return { board: v, items: [] };
           const items = check(await sb.from('board_items').select('*').eq('board_id', id).order('z').order('id'));
           await withUrls(items, 'image', 'image_url');
-          return { board: { ...b, mine, can_edit: b.owner_id == null || mine }, items };
+          return { board: v, items };
+        },
+        async surprise(title) {
+          const { data, error } = await sb.rpc('surprise_board', { p_title: title });
+          if (error) throw new Error(error.message);
+          return Number(data);
         },
         async update(id, fields) {
           return check(await sb.from('boards').update(fields).eq('id', id).select().single());
@@ -404,30 +421,41 @@
         async send(body) { st.messages = st.messages || []; const m = { id: nextId(), from_id: uid(), body, read_at: null, created_at: now() }; st.messages.push(m); save(); return wait(m); },
         async markRead() { (st.messages || []).forEach((m) => { if (m.from_id !== uid()) m.read_at = m.read_at || now(); }); save(); return wait(); },
       },
+      disquettes: {
+        async mine() { return wait((st.disq || []).filter((d) => d.from_id === uid()).sort((a, b) => b.show_at.localeCompare(a.show_at))); },
+        async received() { const n = Date.now(); return wait((st.disq || []).filter((d) => d.to_id === uid() && Date.parse(d.show_at) <= n).sort((a, b) => b.show_at.localeCompare(a.show_at))); },
+        async add(d) { st.disq = st.disq || []; const r = { id: nextId(), from_id: uid(), to_id: d.to_id, body: d.body, show_at: d.show_at, seen_at: null, created_at: now() }; st.disq.push(r); save(); return wait(r); },
+        async seen(id) { const d = (st.disq || []).find((x) => x.id === id); if (d && !d.seen_at) { d.seen_at = now(); save(); } return wait(); },
+        async remove(id) { st.disq = (st.disq || []).filter((x) => x.id !== id); save(); return wait(); },
+      },
       notifs: { async list() { return wait([]); }, async markAllRead() { return wait(); } },
       live() { return () => {}; },
 
       boards: {
         async list() {
           return wait(st.boards.map((b) => {
-            const mine = b.owner_id === uid();
-            const canView = b.owner_id == null || mine || !b.locked;
-            const its = st.items.filter((i) => i.board_id === b.id).sort((a, c) => c.z - a.z);
-            return { ...b, mine, can_view: canView, can_edit: b.owner_id == null || mine, count: canView ? its.length : null,
-              preview: canView ? its.filter((i) => i.image).slice(0, 4).map((i) => url(i.image)) : [] };
+            const v = boardView(b, uid()), its = st.items.filter((i) => i.board_id === b.id).sort((a, c) => c.z - a.z);
+            return { ...v, count: v.can_view ? its.length : null,
+              preview: v.can_view ? its.filter((i) => i.image).slice(0, 4).map((i) => url(i.image)) : [] };
           }).sort((a, b) => (a.owner_id == null ? -1 : b.owner_id == null ? 1 : a.mine ? -1 : b.mine ? 1 : 0)));
         },
         async get(id) {
           const b = st.boards.find((x) => x.id === Number(id));
           if (!b) throw new Error('Tableau introuvable');
-          const mine = b.owner_id === uid();
-          if (b.locked && !mine && b.owner_id != null) throw Object.assign(new Error('Verrouillé'), { locked: true, board: b });
+          const v = boardView(b, uid());
+          if (v.hidden) return wait({ board: v, items: [] });
           const items = st.items.filter((i) => i.board_id === b.id).sort((a, c) => a.z - c.z || a.id - c.id).map((i) => ({ ...i, image_url: url(i.image) }));
-          return wait({ board: { ...b, mine, can_edit: b.owner_id == null || mine }, items });
+          return wait({ board: v, items });
+        },
+        async surprise(title) {
+          let b = st.boards.find((x) => x.owner_id === uid() && x.reveal_at);
+          if (!b) { b = { id: nextId(), title: title || 'Notre 2027', owner_id: uid(), locked: true, background: 'or', reveal_at: REVEAL }; st.boards.push(b); save(); }
+          return wait(b.id);
         },
         async update(id, fields) {
           const b = st.boards.find((x) => x.id === Number(id));
           if (b.owner_id != null && b.owner_id !== uid()) throw new Error("Ce n'est pas ton tableau");
+          if (b.reveal_at && Date.parse(b.reveal_at) > Date.now()) fields = { ...fields, locked: true };
           Object.assign(b, fields);
           if (b.owner_id == null) b.locked = false;
           save();

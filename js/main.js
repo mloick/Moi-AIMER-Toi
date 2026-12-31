@@ -9,6 +9,7 @@ const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const RM = matchMedia('(prefers-reduced-motion: reduce)');
 const pad = (n) => String(n).padStart(2, '0');
+let disqT = 0; // minuterie de la disquette du jour
 const rnd = (a, b) => a + Math.random() * (b - a);
 const MONTHS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
 const parseDay = (s) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s || ''); return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null; };
@@ -217,8 +218,13 @@ async function enter() {
   $('#auth').hidden = true; $('#app').hidden = false; hideBoot();
   paintMe();
   route();
-  maybeParty();
   startHub();
+  // l'ouverture en particules, une fois par jour, puis la fête si c'est le grand jour
+  const ik = `mat-intro-${ctx.me.id}-${localISO(new Date())}`;
+  let seen = false; try { seen = !!localStorage.getItem(ik); localStorage.setItem(ik, '1'); } catch (e) { /* rien */ }
+  if (!seen || location.search.includes('intro')) { const { playIntro } = await import('./intro.js'); await playIntro({ words: ["je t'aime", 'un nyí wǎn nú we', 'I love you', 'te amo'] }); }
+  maybeParty();
+  setTimeout(checkDisq, 1500); clearInterval(disqT); disqT = setInterval(checkDisq, 30000);
 }
 function paintMe() {
   $('#meName').textContent = nick(ctx.me);
@@ -429,17 +435,42 @@ function pageAvatar() {
 /* ---------------------------------------------------------------- vision boards */
 const BW = 1200, BH = 800;
 let curBoard = null;
+const REVEAL_AT = '2027-01-01T00:00:00+01:00'; // minuit à Cotonou comme à Paris (UTC+1)
+function fmtReveal() { return new Date(REVEAL_AT).toLocaleString('fr-FR', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }); }
+// Le point de départ de la surprise : une mise en page « nous en 2027 » à compléter avec vos photos.
+async function seedSurprise(id) {
+  const d = await DB.boards.get(id); if (d.items.length) return;
+  const it = [
+    { kind: 'carnet', content: 'Ce que je nous souhaite\npour cette année.\nTouche ici pour l\'écrire.', data: { title: 'Nous, en 2027' }, x: 430, y: 36, w: 330, rot: -1 },
+    { kind: 'polaroid', content: 'Nous', data: { grad: 2 }, x: 60, y: 60, w: 230, rot: -4 },
+    { kind: 'polaroid', content: 'Toi, ta réussite', data: { grad: 5 }, x: 880, y: 70, w: 230, rot: 3 },
+    { kind: 'goals', content: 'Nos objectifs 2027', data: { items: [['Ton business qui grandit', false], ['Un plus beau chiffre d\'affaires', false], ['Se parler plus, et mieux', false], ['Réduire la distance', false]] }, x: 470, y: 390, w: 300, rot: 1.5 },
+    { kind: 'note', content: 'Ajoute ici le lien de sa boutique ou une photo de ses créations.', color: 'jaune', data: {}, x: 90, y: 460, w: 230, rot: -3 },
+    { kind: 'pin', content: 'Une idée pour nous', data: { grad: 1 }, x: 880, y: 430, w: 210, rot: -2 },
+    { kind: 'sticker', content: 'heart', data: {}, x: 360, y: 330, w: 90, rot: -12 },
+    { kind: 'sticker', content: 'star', data: {}, x: 800, y: 330, w: 80, rot: 10 },
+  ];
+  for (const x of it) await DB.boards.addItem(id, x);
+}
 async function pageVision() {
   view.innerHTML = `<section class="wrap"><div class="head"><div><span class="eyebrow"><i class="dot"></i>Vision boards</span><h1 style="margin-top:8px">On dessine la suite</h1></div><div class="tabs" id="btabs"></div></div><div id="bzone"><div class="empty">Chargement…</div></div></section>`;
   let boards;
   try { boards = await DB.boards.list(); } catch (e) { $('#bzone').innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
-  const label = (b) => b.owner_id == null ? 'Nous deux' : b.owner_id === ctx.me.id ? 'Le mien' : nick(ctx.users.find((u) => u.id === b.owner_id)) || 'Board';
-  const order = (b) => b.owner_id == null ? 0 : b.owner_id === ctx.me.id ? 1 : 2;
+  const label = (b) => b.surprise ? (b.revealed ? 'Notre 2027 ✨' : b.mine ? 'Surprise de minuit' : 'Surprise') : b.owner_id == null ? 'Nous deux' : b.owner_id === ctx.me.id ? 'Le mien' : nick(ctx.users.find((u) => u.id === b.owner_id)) || 'Board';
+  const order = (b) => b.surprise && b.revealed ? -1 : b.owner_id == null ? 0 : b.surprise ? 0.5 : b.owner_id === ctx.me.id ? 1 : 2;
   boards = boards.filter((b) => b.owner_id == null || ctx.users.some((u) => u.id === b.owner_id)).sort((a, b) => order(a) - order(b));
   if (!boards.some((b) => b.id === curBoard)) curBoard = boards[0] && boards[0].id;
-  const paintTabs = () => { $('#btabs').innerHTML = boards.map((b) => `<button data-b="${b.id}" aria-pressed="${b.id === curBoard}">${b.locked ? ic('lock', 16) : ''}${esc(label(b))}</button>`).join(''); };
+  const canPrepare = Date.parse(REVEAL_AT) > Date.now() && !boards.some((b) => b.surprise && b.mine);
+  const paintTabs = () => { $('#btabs').innerHTML = boards.map((b) => `<button data-b="${b.id}" aria-pressed="${b.id === curBoard}">${b.hidden || (b.locked && !b.revealed) ? ic('lock', 16) : ''}${esc(label(b))}</button>`).join('') + (canPrepare ? `<button data-mk class="mk">${ic('star', 16)}Préparer la surprise de minuit</button>` : ''); };
   paintTabs();
-  $('#btabs').onclick = (e) => { const t = e.target.closest('[data-b]'); if (!t) return; curBoard = +t.dataset.b; paintTabs(); openBoard(curBoard, boards, paintTabs); };
+  $('#btabs').onclick = async (e) => {
+    if (e.target.closest('[data-mk]')) {
+      const btn = e.target.closest('[data-mk]'); btn.disabled = true;
+      try { curBoard = await DB.boards.surprise('Notre 2027'); await seedSurprise(curBoard); pageVision(); } catch (x) { toast(x.message); btn.disabled = false; }
+      return;
+    }
+    const t = e.target.closest('[data-b]'); if (!t) return; curBoard = +t.dataset.b; paintTabs(); openBoard(curBoard, boards, paintTabs);
+  };
   if (curBoard) openBoard(curBoard, boards, paintTabs);
 }
 async function openBoard(id, boards, paintTabs) {
@@ -448,7 +479,7 @@ async function openBoard(id, boards, paintTabs) {
   try { data = await DB.boards.get(id); } catch (e) { zone.innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
   if (curBoard !== id) return;
   const { board, items } = data, mine = board.owner_id === ctx.me.id, edit = !!board.can_edit;
-  const hidden = board.locked && !mine && board.owner_id != null;
+  const hidden = !!board.hidden;
   zone.innerHTML = `
     ${edit ? `<div class="tools" id="tools">
       <button data-add="image">${ic('photo')}<span>Photo</span></button>
@@ -459,20 +490,25 @@ async function openBoard(id, boards, paintTabs) {
       <button data-add="polaroid">${ic('polaroid')}<span>Polaroid</span></button>
       <button data-add="sticker">${ic('star')}<span>Sticker</span></button>
       <span class="sep"></span>
-      ${mine ? `<button class="lockbtn" id="lockBtn" aria-pressed="${board.locked}">${ic(board.locked ? 'lock' : 'unlock')}<span>${board.locked ? 'Verrouillé' : 'Verrouiller'}</span></button>` : ''}
+      ${mine && !board.surprise ? `<button class="lockbtn" id="lockBtn" aria-pressed="${board.locked}">${ic(board.locked ? 'lock' : 'unlock')}<span>${board.locked ? 'Verrouillé' : 'Verrouiller'}</span></button>` : ''}
       <form class="pinform" id="pinform" hidden><input name="url" type="url" inputmode="url" placeholder="Colle le lien d'une épingle (pinterest.fr/pin/… ou pin.it/…)" aria-label="Lien Pinterest"><button class="btn sm" type="submit">Ajouter</button></form>
       <div class="stickers" id="stickers" hidden>${Object.keys(STK).map((k) => `<button class="iconbtn" data-stk="${k}" aria-label="Sticker ${k}">${STK[k]}</button>`).join('')}</div>
     </div>` : ''}
     <div class="boardwrap" id="bwrap"><div class="boardsize" id="bsize"><div class="board" id="board"></div></div></div>
-    <p class="muted small" style="margin:10px 4px 0">${hidden ? '' : edit ? 'Déplace tout au doigt ou à la souris. Touche un texte pour l\'écrire.' : 'Tu regardes son board : lui seul peut le modifier.'}</p>`;
+    <p class="muted small" style="margin:10px 4px 0">${hidden ? '' : board.surprise && mine && !board.revealed ? `Ta surprise est cachée : jusqu'à minuit, l'autre ne voit qu'un cadenas, même dans la base de données. Elle s'ouvre le ${fmtReveal()}.` : edit ? 'Déplace tout au doigt ou à la souris. Touche un texte pour l\'écrire.' : 'Tu regardes son board : lui seul peut le modifier.'}</p>`;
   const el = $('#board'), wrap = $('#bwrap'), size = $('#bsize');
+  el.dataset.bg = board.background || 'paper';
   let scale = 1;
   const fit = () => {
     scale = Math.max(0.55, Math.min(1, wrap.clientWidth / BW));
     el.style.transform = `scale(${scale})`; size.style.width = BW * scale + 'px'; size.style.height = BH * scale + 'px';
   };
   fit(); new ResizeObserver(fit).observe(wrap);
-  if (hidden) {
+  if (hidden && board.surprise) {
+    el.insertAdjacentHTML('beforeend', `<div class="lockcover surprisecover"><div class="pad"><div class="ring">${ic('star', 36)}</div><h2>Une surprise t'attend</h2><p class="muted">Elle s'ouvre à minuit, pile pour ton anniversaire. Même la base de données la garde secrète jusque-là.</p><p class="cd" id="surCd"></p></div></div>`);
+    const tick = () => { const n = $('#surCd'); if (!n) return clearInterval(cdT); const d = Date.parse(board.reveal_at) - Date.now(); if (d <= 0) { clearInterval(cdT); pageVision(); return; } const h = Math.floor(d / 3.6e6), m = Math.floor(d / 6e4) % 60, sec = Math.floor(d / 1e3) % 60; n.textContent = `${h ? h + ' h ' : ''}${String(m).padStart(2, '0')} min ${String(sec).padStart(2, '0')} s`; };
+    const cdT = setInterval(tick, 1000); tick();
+  } else if (hidden) {
     el.insertAdjacentHTML('beforeend', `<div class="lockcover"><div class="pad"><div class="ring">${ic('lock', 36)}</div><h2>Son board est verrouillé</h2><p class="muted">Rien à voir ici pour l'instant. Même la base de données te le cache.</p></div></div>`);
   }
   const list = items.slice();
@@ -710,9 +746,9 @@ function paintBell() {
   b.hidden = !n; b.textContent = n > 9 ? '9+' : n;
   $('#bellBtn').setAttribute('aria-label', n ? `Notifications, ${n} nouvelle${n > 1 ? 's' : ''}` : 'Notifications');
   if (!bellOpen) return;
-  const canAsk = 'Notification' in window && Notification.permission === 'default';
+  const canAsk = 'Notification' in window && Notification.permission === 'default', face = portrait(ctx.other);
   $('#bellPanel').innerHTML = `<div class="bp-head"><b>Pour toi</b>${canAsk ? '<button class="btn ghost sm" id="askNotif">Activer sur cet appareil</button>' : ''}</div>` +
-    (notifs.length ? notifs.slice(0, 30).map((x) => `<a class="bp-item ${x.read_at ? '' : 'new'}" href="${esc(x.link || '#/')}"><span class="gi">${ic(NK[x.kind] || 'spark', 18)}</span><span><b>${esc(x.title)}</b>${x.body ? `<em>${esc(x.body)}</em>` : ''}<small>${ago(x.created_at)}</small></span></a>`).join('')
+    (notifs.length ? notifs.slice(0, 30).map((x) => `<a class="bp-item ${x.read_at ? '' : 'new'}" href="${esc(x.link || '#/')}"><span class="gi">${face ? `<img src="${face}" alt="">` : ic(NK[x.kind] || 'spark', 18)}</span><span><b>${esc(x.title)}</b>${x.body ? `<em>${esc(x.body)}</em>` : ''}<small>${ago(x.created_at)}</small></span></a>`).join('')
       : '<p class="muted small" style="padding:14px">Rien de neuf. Les mots doux, lettres et souvenirs apparaîtront ici.</p>');
   const a = $('#askNotif'); if (a) a.onclick = async () => { await Notification.requestPermission(); paintBell(); };
 }
@@ -721,6 +757,30 @@ function toggleBell(on = !bellOpen) {
   if (on) { paintBell(); if (notifs.some((x) => !x.read_at)) DB.notifs.markAllRead().then(() => { notifs.forEach((x) => { x.read_at = x.read_at || new Date().toISOString(); }); setTimeout(paintBell, 1500); }).catch(() => {}); }
 }
 $('#bellBtn').addEventListener('click', (e) => { e.stopPropagation(); toggleBell(); });
+/* thèmes : or (Nouvel An) par défaut, puis ses couleurs à elle, les siennes à lui, et le rose d'origine */
+const THEMES = [
+  ['or', 'Or · Nouvel An', 'Champagne et or, pour 2027', 'linear-gradient(135deg,#f7eedc,#c99a2e 60%,#1d1508)'],
+  ['imprime', 'Imprimé', 'Noir et violet, texture au choix', 'radial-gradient(circle at 30% 30%,#9d4dff 0 22%,#0f0a16 24%)'],
+  ['lui', 'Bleu', 'Clair, bleu profond', 'linear-gradient(135deg,#e6efff,#1c58d6)'],
+  ['bubble', 'Bubble', 'Le rose du début', 'linear-gradient(135deg,#ffe3ec,#e8173f)'],
+];
+const PRINTS = [['leopard', 'Léopard'], ['cobra', 'Cobra'], ['croco', 'Croco'], ['coccinelle', 'Coccinelle'], ['zebre', 'Zèbre']];
+function setTheme(k, pr) {
+  const r = document.documentElement; r.dataset.theme = k; if (pr) r.dataset.print = pr;
+  try { localStorage.setItem('mat-theme', k); if (pr) localStorage.setItem('mat-print', pr); } catch (e) { /* rien */ }
+  const m = document.querySelector('meta[name=theme-color]'); if (m) m.content = getComputedStyle(document.body).backgroundColor;
+  paintThemes();
+}
+function paintThemes() {
+  const cur = document.documentElement.dataset.theme || 'or', pr = document.documentElement.dataset.print || 'leopard';
+  $('#themePanel').innerHTML = THEMES.map(([k, t, d, sw]) => `<button data-th="${k}" aria-pressed="${k === cur}"><span class="sw" style="background:${sw}"></span><span><b>${t}</b><small>${d}</small></span></button>` +
+    (k === 'imprime' && cur === 'imprime' ? `<div class="prints">${PRINTS.map(([p, l]) => `<button data-th="imprime" data-pr="${p}" aria-pressed="${p === pr}">${l}</button>`).join('')}</div>` : '')).join('');
+}
+function toggleThemes(on) { $('#themePanel').hidden = !on; $('#themeBtn').setAttribute('aria-expanded', on); if (on) paintThemes(); }
+$('#themeBtn').addEventListener('click', (e) => { e.stopPropagation(); toggleThemes($('#themePanel').hidden); });
+$('#themePanel').addEventListener('click', (e) => { const b = e.target.closest('[data-th]'); if (b) { e.stopPropagation(); setTheme(b.dataset.th, b.dataset.pr); } });
+document.addEventListener('click', (e) => { if (!e.target.closest('.themes')) toggleThemes(false); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#themePanel').hidden) { toggleThemes(false); $('#themeBtn').focus(); } });
 document.addEventListener('click', (e) => { if (bellOpen && !e.target.closest('#bellPanel')) toggleBell(false); });
 function ping(title, body, link) {
   if ('Notification' in window && Notification.permission === 'granted' && document.hidden) {
@@ -756,7 +816,7 @@ function onMessage(m) {
 }
 const QUICK = ['Je pense à toi', 'Tu me manques', 'Bonne nuit mon cœur', 'Bien arrivé·e ?', 'Je t\'aime ♥'];
 async function pageWords() {
-  view.innerHTML = `<section class="wrap words"><div class="head"><div><span class="eyebrow"><i class="dot"></i>Mots doux</span><h1 style="margin-top:8px">Rien que nous deux</h1></div></div>
+  view.innerHTML = `<section class="wrap words"><div class="head"><div><span class="eyebrow"><i class="dot"></i>Mots doux</span><h1 style="margin-top:8px">Rien que nous deux</h1></div><button class="btn ghost" id="disqBtn">${FLOPPY}<span>Disquettes</span></button></div>
     <div class="chat" id="chat"><div class="empty">Chargement…</div></div>
     <div class="quick" id="quick">${QUICK.map((q) => `<button>${esc(q)}</button>`).join('')}</div>
     <form class="composer" id="cmp"><textarea name="b" rows="1" maxlength="2000" placeholder="Écris-lui un mot doux…" aria-label="Ton message"></textarea><button class="btn" aria-label="Envoyer">${ic('send', 20)}</button></form></section>`;
@@ -773,6 +833,48 @@ async function pageWords() {
   ta.onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(ta.value); } };
   ta.oninput = () => { ta.style.height = 'auto'; ta.style.height = Math.min(160, ta.scrollHeight) + 'px'; };
   $('#quick').onclick = (e) => { const b = e.target.closest('button'); if (b) send(b.textContent); };
+  $('#disqBtn').onclick = disqManager;
+}
+/* ------------------------------------------------ la disquette du jour */
+const FLOPPY = '<svg class="floppy" viewBox="0 0 48 48" aria-hidden="true"><path d="M6 8a2 2 0 0 1 2-2h28l6 6v28a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2z" fill="currentColor"/><rect x="14" y="6" width="18" height="12" rx="1.5" fill="#d9dde3"/><rect x="25" y="8.5" width="4" height="7" rx="1" fill="#4a4f57"/><rect x="11" y="24" width="26" height="15" rx="2" fill="#fffdf7"/><path d="M14 29h20M14 33h14" stroke="#c99a2e" stroke-width="1.6" stroke-linecap="round"/></svg>';
+let disqShowing = false;
+function toLocalInput(d) { return `${localISO(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`; }
+async function disqManager() {
+  const to = ctx.other;
+  const first = Date.parse(REVEAL_AT) > Date.now() ? new Date(REVEAL_AT) : new Date(Date.now() + 60000);
+  let mine = [], got = [];
+  try { [mine, got] = await Promise.all([DB.disquettes.mine(), DB.disquettes.received()]); } catch (e) { toast(e.message); }
+  const when = (d) => new Date(d.show_at).toLocaleString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  modal('Les disquettes', `<p class="muted" style="margin:-4px 0 14px">Une phrase drôle et tendre par jour. Elle apparaît chez ${esc(to ? nick(to) : 'l\'autre')} à l'heure choisie, avec ta tête d'avatar, et reste secrète jusque-là.</p>
+    ${to ? `<form class="form" id="dqf"><label>Ta disquette<textarea name="b" maxlength="600" required placeholder="Une phrase qui la fait sourire…"></textarea></label>
+      <label>Elle la reçoit le<input type="datetime-local" name="w" value="${toLocalInput(first)}" required></label>
+      <button class="btn">${FLOPPY}Programmer la disquette</button></form>` : '<p class="muted">Dès que vous serez deux sur le site, tu pourras lui en programmer.</p>'}
+    ${mine.length ? `<h3 style="margin:22px 0 8px">Programmées par toi</h3><div class="dqlist">${mine.map((d) => `<div class="dq"><span>${FLOPPY}</span><p>${esc(d.body)}<small>${when(d)}${d.seen_at ? ' · vue ♥' : Date.parse(d.show_at) > Date.now() ? ' · en attente' : ''}</small></p><button class="iconbtn" data-rm="${d.id}" aria-label="Supprimer">${ic('x', 16)}</button></div>`).join('')}</div>` : ''}
+    ${got.length ? `<h3 style="margin:22px 0 8px">Reçues</h3><div class="dqlist">${got.map((d) => `<div class="dq"><span>${FLOPPY}</span><p>${esc(d.body)}<small>${when(d)}</small></p></div>`).join('')}</div>` : ''}`, (root) => {
+    const f = $('#dqf', root);
+    if (f) f.onsubmit = async (e) => {
+      e.preventDefault(); const b = $('button', f); b.disabled = true;
+      try { await DB.disquettes.add({ to_id: to.id, body: f.b.value.trim(), show_at: new Date(f.w.value).toISOString() }); toast('Disquette programmée 💾'); react(0, 'Disquette chargée 💾'); disqManager(); } catch (x) { toast(x.message); b.disabled = false; }
+    };
+    root.onclick = async (e) => { const r = e.target.closest('[data-rm]'); if (r) { try { await DB.disquettes.remove(+r.dataset.rm); disqManager(); } catch (x) { toast(x.message); } } };
+  });
+}
+async function checkDisq() {
+  if (disqShowing || !$('#party').hidden || document.querySelector('.intro')) return;
+  let got; try { got = await DB.disquettes.received(); } catch (e) { return; }
+  const d = got.filter((x) => !x.seen_at).sort((a, b) => a.show_at.localeCompare(b.show_at))[0];
+  if (!d) return;
+  disqShowing = true;
+  const from = ctx.users.find((u) => u.id === d.from_id), face = portrait(from);
+  const box = document.createElement('div'); box.className = 'disq'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'Disquette du jour');
+  box.innerHTML = `<div class="disq-card"><div class="disq-top">${face ? `<img class="disq-face" src="${face}" alt="">` : ''}<span class="disq-eye">La disquette du jour de ${esc(nick(from))}</span></div>
+    <div class="disq-disk">${FLOPPY}<p>${esc(d.body)}</p></div><button class="btn" data-ok>Trop mignon ✨</button></div>`;
+  document.body.append(box);
+  ping('La disquette du jour 💾', d.body, '#/mots');
+  react(1, 'Disquette 💾');
+  const close = () => { box.classList.add('out'); setTimeout(() => box.remove(), 400); disqShowing = false; DB.disquettes.seen(d.id).catch(() => {}); };
+  box.querySelector('[data-ok]').onclick = close; box.querySelector('[data-ok]').focus();
+  box.addEventListener('click', (e) => { if (e.target === box) close(); });
 }
 function paintWords(scrollSmooth) {
   const c = $('#chat'); if (!c) return;
@@ -1069,7 +1171,10 @@ async function party(ms, preview) {
     const l = await DB.letters.list(); sealed = l.received.length;
     surprise = preview ? l.sent.find((x) => x.kind === 'surprise') : l.received.find((x) => x.kind === 'surprise' && x.is_open);
   } catch (e) { /* rien */ }
+  let board27 = null;
+  try { board27 = (await DB.boards.list()).find((b) => b.surprise && (preview ? b.mine : b.revealed && !b.mine)); } catch (e) { /* rien */ }
   $('#toGuide').onclick = async () => {
+    if (board27) { closeParty(); curBoard = board27.id; if (location.hash === '#/vision') pageVision(); else location.hash = '#/vision'; return; }
     if (surprise) {
       try {
         const full = preview ? { ...surprise, photo_urls: await DB.signMany(surprise.photos || []) } : await DB.letters.open(surprise);
