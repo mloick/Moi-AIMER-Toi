@@ -760,19 +760,22 @@ $('#bellBtn').addEventListener('click', (e) => { e.stopPropagation(); toggleBell
 /* thèmes : or (Nouvel An) par défaut, puis ses couleurs à elle, les siennes à lui, et le rose d'origine */
 const THEMES = [
   ['or', 'Or · Nouvel An', 'Champagne et or, pour 2027', 'linear-gradient(135deg,#f7eedc,#c99a2e 60%,#1d1508)'],
+  ['violet', 'Violet & noir', 'Ses couleurs préférées', 'linear-gradient(135deg,#9d4dff,#0f0a16 70%)'],
   ['imprime', 'Imprimé', 'Noir et violet, texture au choix', 'radial-gradient(circle at 30% 30%,#9d4dff 0 22%,#0f0a16 24%)'],
   ['lui', 'Bleu', 'Clair, bleu profond', 'linear-gradient(135deg,#e6efff,#1c58d6)'],
   ['bubble', 'Bubble', 'Le rose du début', 'linear-gradient(135deg,#ffe3ec,#e8173f)'],
 ];
 const PRINTS = [['leopard', 'Léopard'], ['cobra', 'Cobra'], ['croco', 'Croco'], ['coccinelle', 'Coccinelle'], ['zebre', 'Zèbre']];
 function setTheme(k, pr) {
+  if (k === 'violet') { k = 'imprime'; pr = 'uni'; } else if (k === 'imprime' && !pr && document.documentElement.dataset.print === 'uni') pr = 'leopard';
   const r = document.documentElement; r.dataset.theme = k; if (pr) r.dataset.print = pr;
   try { localStorage.setItem('mat-theme', k); if (pr) localStorage.setItem('mat-print', pr); } catch (e) { /* rien */ }
   const m = document.querySelector('meta[name=theme-color]'); if (m) m.content = getComputedStyle(document.body).backgroundColor;
   paintThemes();
 }
 function paintThemes() {
-  const cur = document.documentElement.dataset.theme || 'or', pr = document.documentElement.dataset.print || 'leopard';
+  const pr = document.documentElement.dataset.print || 'leopard';
+  let cur = document.documentElement.dataset.theme || 'or'; if (cur === 'imprime' && pr === 'uni') cur = 'violet';
   $('#themePanel').innerHTML = THEMES.map(([k, t, d, sw]) => `<button data-th="${k}" aria-pressed="${k === cur}"><span class="sw" style="background:${sw}"></span><span><b>${t}</b><small>${d}</small></span></button>` +
     (k === 'imprime' && cur === 'imprime' ? `<div class="prints">${PRINTS.map(([p, l]) => `<button data-th="imprime" data-pr="${p}" aria-pressed="${p === pr}">${l}</button>`).join('')}</div>` : '')).join('');
 }
