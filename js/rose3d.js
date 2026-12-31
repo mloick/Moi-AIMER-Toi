@@ -22,7 +22,7 @@ export const WORDS = [
   ['volim te', 'croate'], ['rakastan sinua', 'finnois'], ['anh yêu em', 'vietnamien'], ['mi amas vin', 'espéranto'], ['jeg elsker deg', 'norvégien'],
   ['miluji tě', 'tchèque'], ['aš tave myliu', 'lituanien'], ['es tevi mīlu', 'letton'], ['ég elska þig', 'islandais'], ['is breá liom thú', 'irlandais'],
   ["rwy'n dy garu di", 'gallois'], ['maite zaitut', 'basque'], ['aloha au iā ʻoe', 'hawaïen'], ['ua here vau ia oe', 'tahitien'], ['ndagukunda', 'kinyarwanda'],
-  ['un nyi wɛ', 'fon'], ['mo nifẹ rẹ', 'yoruba'], ['nan ninna preetisuttene', 'kannada'], ['main tumse pyar karta hoon', 'hindi'], ['saya cintakan awak', 'malais'],
+  ['un nyí wǎn nú we', 'fon'], ['mo nifẹ rẹ', 'yoruba'], ['nan ninna preetisuttene', 'kannada'], ['main tumse pyar karta hoon', 'hindi'], ['saya cintakan awak', 'malais'],
   ['mwen renmen w', 'créole haïtien'], ['ti tengu caru', 'corse'], ['obicham te', 'bulgare'], ['dua te', 'albanais'], ['ljubim te', 'slovène'], ['te amo', 'latin'],
 ];
 
