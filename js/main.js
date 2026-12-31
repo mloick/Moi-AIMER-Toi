@@ -221,7 +221,7 @@ async function enter() {
   // l'ouverture en particules, une fois par jour, puis la fête si c'est le grand jour
   const ik = `mat-intro-${ctx.me.id}-${localISO(new Date())}`;
   let seen = false; try { seen = !!localStorage.getItem(ik); localStorage.setItem(ik, '1'); } catch (e) { /* rien */ }
-  if (!seen || location.search.includes('intro')) { const { playIntro } = await import('./intro.js'); await playIntro({ words: ["je t'aime", 'un nyi wɛ', 'I love you', 'te amo'] }); }
+  if (!seen || location.search.includes('intro')) { const { playIntro } = await import('./intro.js'); await playIntro({ words: ["je t'aime", 'un nyí wǎn nú we', 'I love you', 'te amo'] }); }
   maybeParty();
 }
 function paintMe() {
