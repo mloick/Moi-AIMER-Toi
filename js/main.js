@@ -197,7 +197,24 @@ async function showAuth(msg) {
   $('#tabIn').onclick = () => showUp(false); $('#tabUp').onclick = () => showUp(true);
   if (invite && st.members === 1) { $('#inviteOk').hidden = false; showUp(true); } else showUp(false);
 }
+// Une date de naissance en trois listes (jour, mois, année) : plus clair qu'un champ date, partout pareil
+const MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+function dateSel(name, value) {
+  const [y, m, d] = (value || '').split('-');
+  const yr = new Date().getFullYear(), years = []; for (let k = yr - 12; k >= yr - 90; k--) years.push(k);
+  const o = (v, l, cur) => `<option value="${v}" ${String(v) === String(cur) ? 'selected' : ''}>${l}</option>`;
+  return `<span class="dsel"><select data-p="d" aria-label="Jour"><option value="">Jour</option>${Array.from({ length: 31 }, (_, i) => o(pad(i + 1), i + 1, d)).join('')}</select>
+    <select data-p="m" aria-label="Mois"><option value="">Mois</option>${MOIS.map((l, i) => o(pad(i + 1), l, m)).join('')}</select>
+    <select data-p="y" aria-label="Année"><option value="">Année</option>${years.map((k) => o(k, k, y)).join('')}</select>
+    <input type="hidden" name="${name}" value="${esc(value || '')}"></span>`;
+}
+document.addEventListener('change', (e) => {
+  const w = e.target.closest('.dsel'); if (!w) return;
+  const v = (p) => $(`[data-p=${p}]`, w).value, h = $('input[type=hidden]', w);
+  h.value = v('d') && v('m') && v('y') ? `${v('y')}-${v('m')}-${v('d')}` : '';
+});
 function wireAuth() {
+  const bd = $('#signupForm input[name=birthdate]'); if (bd) bd.outerHTML = dateSel('birthdate', '');
   const lf = $('#loginForm'), sf = $('#signupForm');
   lf.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -449,7 +466,7 @@ function pageAvatar() {
       <h1 style="margin-top:10px">Ton petit toi en 3D</h1>
       <p class="muted" style="margin-top:8px">Il apparaît sur l'accueil, à côté de l'autre. Il te suit du regard et fait coucou quand on le touche.</p>
       <div id="opts"></div>
-      <div style="display:flex;gap:10px;margin-top:24px;flex-wrap:wrap"><button class="btn" id="saveAv">Enregistrer mon avatar</button><button class="btn ghost" id="randAv">Surprends-moi</button></div></div>`;
+      <div style="display:flex;gap:10px;margin-top:24px;flex-wrap:wrap"><button class="btn" id="saveAv">Enregistrer mon avatar</button><button class="btn ghost" id="randAv">Surprends-moi</button><button class="btn ghost" data-look="0">Look afro, bouc et chaîne</button><button class="btn ghost" data-look="1">Look boucles et léopard</button></div></div>`;
     studio3d = S.createStudio($('#studioStage', studioEl));
   }
   view.append(studioEl);
@@ -460,6 +477,7 @@ function pageAvatar() {
   };
   paint(); studio3d && studio3d.set(cfg); studio3d && studio3d.setActive(true);
   $('#opts', studioEl).onclick = (e) => { const b = e.target.closest('[data-k]'); if (!b) return; cfg = { ...cfg, [b.dataset.k]: b.dataset.v }; paint(); studio3d && studio3d.set(cfg, true); };
+  studioEl.querySelectorAll('[data-look]').forEach((b) => { b.onclick = () => { cfg = { ...S.AV_DEFAULT[+b.dataset.look] }; paint(); studio3d && studio3d.set(cfg, true); }; });
   $('#randAv', studioEl).onclick = () => { const p = (a) => a[Math.floor(Math.random() * a.length)]; cfg = Object.fromEntries(S.OPTS.map((o) => [o.k, o.sw ? p(o.sw) : p(o.ch)[0]])); paint(); studio3d && studio3d.set(cfg, true); };
   $('#saveAv', studioEl).onclick = async (e) => {
     busy(e.currentTarget, true, 'Enregistrement…');
@@ -1171,7 +1189,7 @@ function openSettings() {
   const otherHasPlace = ctx.other && ctx.other.lat != null;
   modal('Réglages', `
     <form class="form" id="sf">
-      <label>Ta date de naissance<input name="birthdate" type="date" value="${esc(ctx.me.birthdate || '')}"></label>
+      <label>Ta date de naissance${dateSel('birthdate', ctx.me.birthdate || '')}</label>
       <label>On est ensemble depuis le<input name="start" type="date" value="${esc(ctx.settings.start_date || '')}"></label>
       <label>Ta ville<select name="place">${opts(ctx.me.place)}</select></label>
       ${otherHasPlace ? '' : `<label>Sa ville <small>(en attendant qu'elle choisisse la sienne)</small><select name="partner">${opts(ctx.settings.partner_place)}</select></label>`}
