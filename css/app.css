@@ -661,3 +661,31 @@ html[data-theme=imprime] .chat { background: var(--card); }
 .gf-sub { font-size: 15px; color: #e9d8ff; }
 .k-gift video, .k-gift img { width: 100%; border-radius: 12px; background: #000; display: block; }
 .k-gift .btn { background: #c99a2e; color: #1d1508; }
+
+/* ------------------------------------------------ papier et fil d'or : mots doux et lettres */
+.chat, html[data-theme=imprime] .chat {
+  position: relative; border-radius: 6px 6px 22px 22px; color: #2a1a14;
+  background:
+    radial-gradient(120% 60% at 50% 0, rgba(255, 255, 255, .55), transparent 60%),
+    repeating-linear-gradient(0deg, transparent 0 31px, rgba(90, 120, 170, .12) 31px 32px),
+    radial-gradient(rgba(120, 90, 40, .07) 1px, transparent 1.4px) 0 0 / 7px 7px,
+    #fbf4e6;
+  box-shadow: 0 1px 0 #e8dcc4, 0 18px 40px rgba(60, 40, 10, .14), inset 0 0 0 1px #eadcc0;
+  padding-left: 46px;
+}
+.chat::before { content: ''; position: sticky; float: left; top: 0; margin-left: -30px; width: 2px; height: 100%; min-height: 100%;
+  background: repeating-linear-gradient(180deg, #c99a2e 0 9px, transparent 9px 15px); opacity: .9; }
+.chat .day { font-family: var(--fh); font-size: 19px; color: #8a6a2a; }
+.bub, html[data-theme=imprime] .bub { background: #fffdf7; color: #2a1a14; border-radius: 3px; padding: 10px 16px 6px; box-shadow: 0 6px 14px rgba(60, 40, 10, .12), 0 0 0 1px rgba(200, 170, 110, .35); }
+.bub:nth-child(odd) { transform: rotate(-.6deg); } .bub:nth-child(even) { transform: rotate(.5deg); }
+.bub::after { content: ''; position: absolute; top: -6px; left: 50%; width: 38px; height: 12px; margin-left: -19px; background: rgba(201, 154, 46, .35); transform: rotate(-3deg); }
+.bub.me { background: #fff2d8; color: #2a1a14; border-radius: 3px; box-shadow: 0 6px 14px rgba(120, 80, 0, .16), 0 0 0 1px rgba(201, 154, 46, .5); }
+.bub p { font: 600 22px/1.2 var(--fh); }
+.bub time { color: #8a6a2a; }
+.paperview { background:
+    repeating-linear-gradient(0deg, transparent 0 34px, rgba(90, 120, 170, .14) 34px 35px) 0 40px,
+    radial-gradient(rgba(120, 90, 40, .07) 1px, transparent 1.4px) 0 0 / 7px 7px, #fbf4e6;
+  border-radius: 4px; box-shadow: 0 20px 50px rgba(60, 40, 10, .2), inset 0 0 0 1px #eadcc0; position: relative; }
+.paperview::before { content: ''; position: absolute; left: 22px; top: 0; bottom: 0; width: 2px; background: repeating-linear-gradient(180deg, #c99a2e 0 9px, transparent 9px 15px); }
+.env .paper { background: #fbf4e6; }
+.env .seal { box-shadow: 0 0 0 3px rgba(201, 154, 46, .7), 0 6px 14px rgba(0, 0, 0, .25); }
