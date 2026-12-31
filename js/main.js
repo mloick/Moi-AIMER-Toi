@@ -217,8 +217,12 @@ async function enter() {
   $('#auth').hidden = true; $('#app').hidden = false; hideBoot();
   paintMe();
   route();
-  maybeParty();
   startHub();
+  // l'ouverture en particules, une fois par jour, puis la fête si c'est le grand jour
+  const ik = `mat-intro-${ctx.me.id}-${localISO(new Date())}`;
+  let seen = false; try { seen = !!localStorage.getItem(ik); localStorage.setItem(ik, '1'); } catch (e) { /* rien */ }
+  if (!seen || location.search.includes('intro')) { const { playIntro } = await import('./intro.js'); await playIntro({ words: ["je t'aime", 'un nyi wɛ', 'I love you', 'te amo'] }); }
+  maybeParty();
 }
 function paintMe() {
   $('#meName').textContent = nick(ctx.me);
