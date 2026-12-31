@@ -262,7 +262,7 @@ function route() {
   const path = location.hash.replace(/^#\/?/, '').split('/')[0] || '';
   const pages = { '': pageHome, avatar: pageAvatar, vision: pageVision, lettres: pageLetters, souvenirs: pageMemories, mots: pageWords, album: pageAlbum };
   const fn = pages[path] || pageHome;
-  clearInterval(tick);
+  clearInterval(tick); if (globeStop) { globeStop(); globeStop = null; }
   home3d && home3d.setActive(false); studio3d && studio3d.setActive(false); setExplore(false);
   view.replaceChildren();
   view.style.animation = 'none'; void view.offsetWidth; view.style.animation = '';
@@ -895,11 +895,12 @@ function paintWords(scrollSmooth) {
 const MOODS = ['Je me souviens…', 'Tu te rappelles…', 'Ce jour-là…', 'On avait tellement ri…', 'Mon moment préféré…'];
 let memCache = [];
 async function pageMemories() {
-  view.innerHTML = `<section class="wrap"><div class="head"><div><span class="eyebrow"><i class="dot"></i>Souvenirs</span><h1 style="margin-top:8px">Nos moments, à quatre mains</h1><p class="muted" style="margin-top:6px">Chacun ajoute les siens : photos, lieu, et ce que ton cœur a retenu.</p></div><button class="btn" id="addMem">${ic('plus', 18)}Ajouter un souvenir</button></div><div class="mems" id="mems"><div class="empty">Chargement…</div></div></section>`;
+  view.innerHTML = `<section class="wrap"><div class="head"><div><span class="eyebrow"><i class="dot"></i>Souvenirs</span><h1 style="margin-top:8px">Nos moments, à quatre mains</h1><p class="muted" style="margin-top:6px">Chacun ajoute les siens : photos, lieu, et ce que ton cœur a retenu.</p></div><button class="btn" id="addMem">${ic('plus', 18)}Ajouter un souvenir</button></div><div class="mglobe" id="mglobe" hidden><div class="mg-sphere" id="mgs"></div><p class="mg-hint">Fais tourner notre monde, touche une photo</p></div><div class="mems" id="mems"><div class="empty">Chargement…</div></div></section>`;
   $('#addMem').onclick = () => editMemory(null);
   try { memCache = await DB.memories.list(); } catch (e) { $('#mems').innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
   if (!memCache.length) { $('#mems').outerHTML = '<div class="empty">Ajoutez votre premier souvenir : des photos, une date, et « je me souviens… ».</div>'; return; }
   const who = (id) => nick(ctx.users.find((u) => u.id === id));
+  memGlobe(memCache);
   $('#mems').innerHTML = memCache.map((m, i) => {
     const ph = m.photo_urls || [], n = Math.min(ph.length, 4);
     return `<article class="mem" style="--r:${[-1.6, 1.2, -.8, 1.8][i % 4]}deg">
@@ -914,6 +915,49 @@ async function pageMemories() {
     if (b) editMemory(memCache.find((x) => x.id === +b.dataset.ed));
     if (v) { const m = memCache.find((x) => x.id === +v.dataset.view); if (m.photo_urls.length) lightbox(m.photo_urls.map((u) => ({ url: u, caption: m.title })), 0); }
   };
+}
+/* Le monde de nos souvenirs : les photos posées sur une sphère qui tourne doucement (CSS 3D, sans WebGL) */
+let globeStop = null;
+function memGlobe(list) {
+  globeStop && globeStop(); globeStop = null;
+  const box = $('#mglobe'), sph = $('#mgs'); if (!box) return;
+  let cards = []; list.forEach((m) => { const ph = m.photo_urls || []; (ph.length ? ph : [null]).forEach((u) => cards.push({ m, u })); });
+  if (!cards.length) return;
+  const base = cards.slice(); while (cards.length < 26) cards = cards.concat(base); cards = cards.slice(0, 80);
+  const n = cards.length, R = Math.max(170, Math.min(300, 60 + n * 5)), ga = Math.PI * (3 - Math.sqrt(5));
+  sph.style.setProperty('--R', R + 'px');
+  sph.innerHTML = cards.map((c, i) => {
+    const y = 1 - (i + 0.5) / n * 2, lat = Math.asin(y) * 180 / Math.PI, lon = (i * ga * 180 / Math.PI) % 360;
+    return `<button class="mg-card" data-m="${c.m.id}" style="transform:rotateY(${lon.toFixed(1)}deg) rotateX(${lat.toFixed(1)}deg) translateZ(${R}px)" aria-label="${esc(c.m.title)}">${c.u ? `<img src="${esc(c.u)}" alt="" loading="lazy" draggable="false">` : `<span>${esc(c.m.title)}</span>`}</button>`;
+  }).join('');
+  box.hidden = false;
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let rx = -12, ry = 0, vx = 0, vy = still ? 0 : 0.12, drag = null, raf = 0, on = true, moved = 0;
+  const paint = () => { sph.style.transform = `translateZ(-${R}px) rotateX(${rx}deg) rotateY(${ry}deg)`; };
+  const loop = () => { raf = requestAnimationFrame(loop); if (!drag) { ry += vy; rx += vx; vx *= 0.94; if (!still) vy += (0.12 - vy) * 0.02; rx = Math.max(-40, Math.min(40, rx)); } paint(); };
+  const io = new IntersectionObserver(([e]) => { on = e.isIntersecting; cancelAnimationFrame(raf); if (on) loop(); }); io.observe(box);
+  box.onpointerdown = (e) => { drag = { x: e.clientX, y: e.clientY }; moved = 0; box.setPointerCapture(e.pointerId); };
+  box.onpointermove = (e) => { if (!drag) return; const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag = { x: e.clientX, y: e.clientY }; moved += Math.abs(dx) + Math.abs(dy); ry += dx * 0.35; rx -= dy * 0.25; vy = dx * 0.35; vx = -dy * 0.1; };
+  box.onpointerup = (e) => {
+    const was = drag; drag = null; if (!was || moved > 6) return;
+    const t = document.elementFromPoint(e.clientX, e.clientY), c = t && t.closest('.mg-card'); if (c) openMemory(memCache.find((x) => x.id === +c.dataset.m));
+  };
+  box.onkeydown = (e) => { const c = e.target.closest('.mg-card'); if (c && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openMemory(memCache.find((x) => x.id === +c.dataset.m)); } };
+  paint();
+  globeStop = () => { cancelAnimationFrame(raf); io.disconnect(); };
+}
+function openMemory(m) {
+  if (!m) return;
+  const ph = m.photo_urls || [];
+  modal(m.title, `<div class="mo">${ph[0] ? `<button class="mo-ph" data-ph aria-label="Voir les photos"><img src="${esc(ph[0])}" alt="">${ph.length > 1 ? `<span>+${ph.length - 1}</span>` : ''}</button>` : ''}
+    <p class="meta muted">${[m.happened_on ? fmtDay(parseDay(m.happened_on)) : '', m.place].filter(Boolean).map(esc).join(' · ')}</p>
+    ${m.body || m.mood ? `<p class="mo-txt">${m.mood ? `<span class="mood">${esc(m.mood)}</span> ` : ''}${esc(m.body || '')}</p>` : ''}
+    <div class="acts"><button class="btn ghost sm" data-ed>${ic('edit', 16)}Modifier, ajouter un mot</button></div></div>`, (root) => {
+    root.onclick = (e) => {
+      if (e.target.closest('[data-ph]')) { closeModal(); lightbox(ph.map((u) => ({ url: u, caption: m.title })), 0); }
+      if (e.target.closest('[data-ed]')) { closeModal(); editMemory(m); }
+    };
+  });
 }
 const filesPick = (accept = 'image/*') => new Promise((res) => {
   const i = document.createElement('input'); i.type = 'file'; i.accept = accept; i.multiple = true;
